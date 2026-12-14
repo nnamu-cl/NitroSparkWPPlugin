@@ -154,3 +154,31 @@ export async function fetchContentLibrary(page = 1) {
 		total: data.wpc_total ?? 0,
 	};
 }
+
+// ---------------------------------------------------------------------------
+// This site's own REST API (administrator cookie + REST nonce)
+// ---------------------------------------------------------------------------
+
+async function wpFetch(path, options = {}) {
+	const { apiUrl = '/wp-json/nitrospark/v1/', nonce = '' } = window.nitrospark || {};
+	const res = await fetch(`${apiUrl}${path}`, {
+		credentials: 'same-origin',
+		...options,
+		headers: { 'Content-Type': 'application/json', 'X-WP-Nonce': nonce, ...options.headers },
+	});
+	const data = await res.json().catch(() => null);
+	if (!res.ok) {
+		throw new Error(data?.message || `Request failed (${res.status})`);
+	}
+	return data;
+}
+
+/** GET admin/insights/settings */
+export function fetchInsightsSettings() {
+	return wpFetch('admin/insights/settings');
+}
+
+/** POST admin/insights/settings with { tracking_enabled?, retention_days? } */
+export function saveInsightsSettings(changes) {
+	return wpFetch('admin/insights/settings', { method: 'POST', body: JSON.stringify(changes) });
+}

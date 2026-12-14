@@ -7,6 +7,7 @@
             "NitroSpark\\Admin\\": "includes/Admin/",
             "NitroSpark\\Controllers\\": "includes/Controllers/",
             "NitroSpark\\Core\\": "includes/Core/",
+            "NitroSpark\\Insights\\": "includes/Insights/",
             "NitroSpark\\Routes\\": "includes/Routes/",
             "NitroSpark\\Libs\\API\\": "libs/API/"
         }

@@ -3,6 +3,7 @@ import {Button} from '@/components/ui/button';
 import './app.css';
 import {ArrowUpRightIcon, RefreshCwIcon} from "lucide-react";
 import Logo from '@/components/Logo';
+import InsightsSettings from '@/components/InsightsSettings';
 
 export default function App() {
     const appUrl      = window.nitrospark?.appUrl      ;
@@ -37,6 +38,7 @@ export default function App() {
                 </nav>
             </header>
             <main>
+                <InsightsSettings/>
                 <Outlet/>
             </main>
         </div>
