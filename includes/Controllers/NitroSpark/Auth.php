@@ -44,6 +44,18 @@ class Auth {
 
 		$user = ServiceUser::get();
 
+		// Sites connected before 1.0.1 have a valid key but no publisher account,
+		// because it was only created in the connect callback. Create it on the
+		// first authenticated request instead of forcing every site to reconnect.
+		// Only when the account is missing entirely: a changed or elevated account
+		// is still refused below.
+		if ( ! $user && ! get_user_by( 'id', (int) get_option( ServiceUser::OPTION, 0 ) ) ) {
+			$created = ServiceUser::ensure();
+			if ( ! is_wp_error( $created ) ) {
+				$user = ServiceUser::get();
+			}
+		}
+
 		if ( ! $user ) {
 			return new \WP_Error(
 				'nitrospark_no_user',
