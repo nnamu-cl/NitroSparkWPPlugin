@@ -4,7 +4,7 @@ Tags: seo, ai, content, automation, woocommerce
 Requires at least: 6.6
 Tested up to: 7.1
 Requires PHP: 8.1
-Stable tag: 1.0.2
+Stable tag: 1.1.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -30,6 +30,8 @@ This plugin is the bridge between your WordPress or WooCommerce site and your [N
 * **Image delivery:** AI-generated and royalty-free images go straight into your Media Library, ready to use.
 * **WooCommerce product insights:** NitroSpark reads your product catalogue so it can write content that sells what you actually stock.
 * **Elementor friendly:** published content works with Elementor-built themes and layouts.
+* **Insights (new):** NitroSpark can read your WooCommerce sales totals (revenue, orders, average order value, refunds, top products and categories) so you can see what your content earns. Totals only: no customer details ever leave your site.
+* **Privacy-first site analytics (optional, off by default):** turn it on in the NitroSpark admin page to count page views, visitors, referrers and campaigns, and to see which articles lead to orders. No cookies, no personal data, nothing sent to third parties.
 
 = Also in your NitroSpark account =
 
@@ -60,6 +62,23 @@ Nothing is sent to NitroSpark until a site administrator clicks **Connect** on t
 * **When you click Connect:** your browser is sent to the NitroSpark app (`app.nitrospark.ai/wordpress-connect`) with your site URL, site name, the plugin's callback URL and a one-time state token. After you approve the connection, NitroSpark sends a site-specific secret key back to your site, which the plugin stores.
 * **When the NitroSpark admin page loads (once connected):** the page requests your NitroSpark account details and content library from the NitroSpark app (`app.nitrospark.ai`), authenticated with the stored key.
 * **While connected:** the NitroSpark platform calls this plugin's REST endpoints (authenticated with the stored key) to read, publish and update posts, upload media to your library, read categories and pages, and, if WooCommerce is active, read your products and product categories.
+
+* **Insights (while connected):** the NitroSpark platform calls the plugin's `insights` endpoints to read aggregate figures: WooCommerce sales totals per day, week or month, top products and categories, and, if site analytics is on, page view totals. Only totals are sent. Customer names, emails, addresses, IP addresses and order notes are never sent.
+
+= Site analytics and your visitors' privacy =
+
+Site analytics is **off by default**. It only runs after a site administrator turns it on in the NitroSpark admin page, and only while the site is connected to NitroSpark.
+
+When it is on, a small script (under 1 KB, loaded asynchronously) sends one request per page view to **your own site's** REST API (`/wp-json/nitrospark/v1/insights/hit`). Nothing is sent to NitroSpark or any third party from your visitors' browsers.
+
+* No cookies, localStorage or other storage on the visitor's device.
+* Stored per page view: the page path (query strings removed except `utm_source`, `utm_medium`, `utm_campaign`), the referring site's domain, the post ID, a coarse device type (desktop, mobile or tablet), a country code when your host or CDN already provides one, and a daily visitor ID.
+* The daily visitor ID is a one-way hash of a shortened IP address (last part removed), the browser user agent and your site's domain, mixed with a random value that is replaced every day. It cannot be reversed to an IP address and cannot link visits across days. IP addresses and user agents are never stored.
+* Visitors who send Do Not Track or Global Privacy Control signals are not counted. Logged-in editors and administrators are not counted. Known bots are ignored.
+* When a visitor places a WooCommerce order the same day, the order is linked to the landing page, referring domain and UTM tags of that visit. No customer details are added.
+* Raw page views are deleted after the retention period you choose (30 days by default). Daily totals are kept until you delete the plugin.
+
+Because no personal data is collected and nothing is stored on the visitor's device, this is designed to work without a cookie banner, but check the rules that apply to your site and mention it in your privacy policy.
 
 Deleting the plugin removes the stored key and the NitroSpark user; that user's posts are reassigned to the administrator who connected the site. You can also revoke the connection from your NitroSpark account, after which the key stops working.
 
@@ -99,9 +118,17 @@ On NitroSpark's servers. The plugin receives the finished content and publishes 
 
 NitroSpark never acts as an administrator. Every request runs as a dedicated "NitroSpark" user with a custom NitroSpark Publisher role. That role can create, edit and publish posts and upload media, with read-only access to WooCommerce products and product categories, which WooCommerce's API requires. It cannot manage plugins, themes, users or settings, cannot post unfiltered HTML, and cannot sign in or use application passwords. Requests are authenticated with a site-specific secret key, and your WordPress username and password are never sent to NitroSpark.
 
+= What does Insights send to NitroSpark? =
+
+Only totals: revenue, order counts, items sold, refunds, top products and categories, and (if site analytics is on) page view, visitor and session counts by page, referrer, campaign, device and country. No customer or visitor personal data.
+
+= How do I turn site analytics on or off? =
+
+Open the NitroSpark menu in your WordPress dashboard and use the **Site analytics** switch. It is off until you turn it on.
+
 = How do I disconnect? =
 
-Revoke the site from your NitroSpark account, or deactivate and delete the plugin. Deleting the plugin removes the stored key and the NitroSpark user.
+Revoke the site from your NitroSpark account, or deactivate and delete the plugin. Deleting the plugin removes the stored key and the NitroSpark user, and deletes all site analytics data.
 
 = Where is the source code? =
 
@@ -115,6 +142,11 @@ Post in the [support forum](https://wordpress.org/support/plugin/nitrospark/), c
 
 == Changelog ==
 
+= 1.1.0 =
+* New: Insights. NitroSpark can read aggregate WooCommerce sales figures (revenue, orders, average order value, refunds, top products and categories). No customer details leave your site.
+* New: optional privacy-first site analytics, off by default. Cookieless page view, visitor, referrer and campaign counts, with sales linked to the landing page that brought the visitor.
+* New: declares compatibility with WooCommerce High-Performance Order Storage (HPOS).
+
 = 1.0.2 =
 * Tweak: the plugin author now shows as NitroSpark AI, linked to nitrospark.ai, on the Plugins screen.
 
@@ -126,6 +158,9 @@ Post in the [support forum](https://wordpress.org/support/plugin/nitrospark/), c
 * Initial release.
 
 == Upgrade Notice ==
+
+= 1.1.0 =
+Adds Insights: WooCommerce sales totals for your NitroSpark dashboard and optional, cookieless site analytics (off until you turn it on).
 
 = 1.0.2 =
 Updates the plugin author name and link. No functional changes.

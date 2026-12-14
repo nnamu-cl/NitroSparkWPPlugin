@@ -28,6 +28,18 @@ Route::prefix(
 			'\NitroSpark\Controllers\Auth\Actions@permission'
 		);
 
+		// Insights settings for the NitroSpark admin page (administrator cookie + REST nonce).
+		$route->get(
+			'/admin/insights/settings',
+			'\NitroSpark\Controllers\NitroSpark\InsightsSettings@get',
+			'\NitroSpark\Controllers\NitroSpark\InsightsSettings@permission'
+		);
+		$route->post(
+			'/admin/insights/settings',
+			'\NitroSpark\Controllers\NitroSpark\InsightsSettings@update',
+			'\NitroSpark\Controllers\NitroSpark\InsightsSettings@permission'
+		);
+
 		// Allow hooks to add more custom API routes.
 		do_action( 'nitrospark_api', $route );
 	}
@@ -57,5 +69,12 @@ Route::prefix(
 		// WooCommerce (returns 503 when WooCommerce is not active).
 		$route->get( '/actions/wc/products', '\NitroSpark\Controllers\NitroSpark\WooCommerce@get_products' );
 		$route->get( '/actions/wc/products/categories', '\NitroSpark\Controllers\NitroSpark\WooCommerce@get_product_categories' );
+
+		// Insights: aggregate sales and traffic data (no personal data).
+		// The beacon endpoint the tracker posts to is registered separately
+		// in Insights\Tracker, because anonymous visitors call it.
+		$route->get( '/insights/status', '\NitroSpark\Controllers\NitroSpark\Insights@status' );
+		$route->get( '/insights/sales', '\NitroSpark\Controllers\NitroSpark\Insights@sales' );
+		$route->get( '/insights/traffic', '\NitroSpark\Controllers\NitroSpark\Insights@traffic' );
 	}
 )->auth( '\NitroSpark\Controllers\NitroSpark\Auth@permission' );

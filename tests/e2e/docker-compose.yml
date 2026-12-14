@@ -1,0 +1,54 @@
+# Local WordPress + WooCommerce for the NitroSpark Insights end-to-end test.
+# Used by tests/e2e/run.sh. Test-only credentials.
+name: ns-insights-e2e
+
+services:
+  db:
+    image: mariadb:11
+    environment:
+      MARIADB_ROOT_PASSWORD: e2e-root
+      MARIADB_DATABASE: wp
+      MARIADB_USER: wp
+      MARIADB_PASSWORD: e2e-wp
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 3s
+      retries: 40
+    tmpfs: [/var/lib/mysql]
+
+  wordpress:
+    image: wordpress:php8.3-apache
+    depends_on:
+      db:
+        condition: service_healthy
+    ports: ["${WP_PORT:-8089}:80"]
+    environment:
+      WORDPRESS_DB_HOST: db
+      WORDPRESS_DB_USER: wp
+      WORDPRESS_DB_PASSWORD: e2e-wp
+      WORDPRESS_DB_NAME: wp
+      WORDPRESS_CONFIG_EXTRA: |
+        define( 'DISABLE_WP_CRON', true );
+        define( 'WP_MEMORY_LIMIT', '256M' );
+        define( 'WP_MAX_MEMORY_LIMIT', '512M' );
+    volumes:
+      - wp:/var/www/html
+      - ../..:/var/www/html/wp-content/plugins/nitrospark:ro
+
+  cli:
+    image: wordpress:cli-php8.3
+    user: "33:33"
+    depends_on: [wordpress]
+    environment:
+      WORDPRESS_DB_HOST: db
+      WORDPRESS_DB_USER: wp
+      WORDPRESS_DB_PASSWORD: e2e-wp
+      WORDPRESS_DB_NAME: wp
+      WP_CLI_CACHE_DIR: /tmp/wp-cli-cache
+    volumes:
+      - wp:/var/www/html
+      - ../..:/var/www/html/wp-content/plugins/nitrospark:ro
+    entrypoint: ["sleep", "infinity"]
+
+volumes:
+  wp:

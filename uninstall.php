@@ -40,3 +40,18 @@ delete_option( 'nitrospark_auth_user_id' );
 delete_option( 'nitrospark_connected_by' );
 delete_option( 'nitrospark_service_user_id' );
 delete_option( 'nitrospark_debug_log' );
+
+// NitroSpark Insights: settings, daily salt, tables and the rollup job.
+delete_option( 'nitrospark_insights_settings' );
+delete_option( 'nitrospark_insights_salt' );
+wp_clear_scheduled_hook( 'nitrospark_insights_daily' );
+global $wpdb;
+foreach ( array( 'nitrospark_events', 'nitrospark_daily', 'nitrospark_order_attr' ) as $nitrospark_table ) {
+	$wpdb->query( "DROP TABLE IF EXISTS {$wpdb->prefix}{$nitrospark_table}" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+}
+delete_option( 'nitrospark_insights_db_version' );
+foreach ( array( 'nitrospark_ins_', 'nsrl_' ) as $nitrospark_prefix ) {
+	foreach ( array( '_transient_', '_transient_timeout_' ) as $nitrospark_kind ) {
+		$wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->options} WHERE option_name LIKE %s", $wpdb->esc_like( $nitrospark_kind . $nitrospark_prefix ) . '%' ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+	}
+}
