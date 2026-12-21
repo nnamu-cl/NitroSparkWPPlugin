@@ -2,9 +2,9 @@
 Contributors: namusanga
 Tags: seo, ai, content, automation, woocommerce
 Requires at least: 6.6
-Tested up to: 7.1
+Tested up to: 7.2
 Requires PHP: 8.1
-Stable tag: 1.0.2
+Stable tag: 1.0.3
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -115,6 +115,9 @@ Post in the [support forum](https://wordpress.org/support/plugin/nitrospark/), c
 
 == Changelog ==
 
+= 1.0.3 =
+* Fix: sites connected before 1.0.1 no longer need to reconnect. The NitroSpark publisher account is created on the first authenticated request if it is missing.
+
 = 1.0.2 =
 * Tweak: the plugin author now shows as NitroSpark AI, linked to nitrospark.ai, on the Plugins screen.
 
@@ -126,6 +129,9 @@ Post in the [support forum](https://wordpress.org/support/plugin/nitrospark/), c
 * Initial release.
 
 == Upgrade Notice ==
+
+= 1.0.3 =
+Fixes publishing for sites connected before 1.0.1. No need to reconnect.
 
 = 1.0.2 =
 Updates the plugin author name and link. No functional changes.
