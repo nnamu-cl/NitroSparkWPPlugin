@@ -11,7 +11,9 @@ SITE="http://localhost:${WP_PORT}"
 OUT=out; mkdir -p "$OUT"
 DC="docker compose -f docker-compose.yml"
 KEEP="${1:-}"
-cleanup() { if [ "$KEEP" != "--keep" ]; then $DC down -v --remove-orphans >/dev/null 2>&1 || true; fi; }
+cleanup() {
+  if [ $? -ne 0 ]; then $DC exec -T cli sh -c 'tail -n 25 wp-content/debug.log' || true; fi
+  if [ "$KEEP" != "--keep" ]; then $DC down -v --remove-orphans >/dev/null 2>&1 || true; fi; }
 trap cleanup EXIT
 
 wp() { $DC exec -T cli php -d memory_limit=512M /usr/local/bin/wp "$@"; }
