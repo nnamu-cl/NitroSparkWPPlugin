@@ -1,7 +1,7 @@
 <?php
 /**
  * Seeds products and orders for the Insights e2e test. Run with:
- *   wp eval-file wp-content/plugins/nitrospark/tests/e2e/seed.php
+ *   wp eval-file /e2e/seed.php
  * Prints JSON with the ids it created.
  *
  * Orders (site timezone):

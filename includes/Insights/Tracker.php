@@ -1,6 +1,6 @@
 <?php
 /**
- * Opt-in, cookieless, first-party page view tracker.
+ * Opt-in, cookieless, first-party page view counter.
  *
  * @package NitroSpark\Insights
  */
@@ -18,9 +18,9 @@ if ( ! defined( 'ABSPATH' ) ) {
  * stores one row with coarse fields only.
  *
  * Privacy
- *   No cookies, localStorage or fingerprinting scripts. The visitor id is a
- *   16-character HMAC of the truncated IP, user agent and site host under a
- *   salt replaced daily, so it cannot be linked across days. Raw IPs and user
+ *   No cookies or localStorage. The visitor id is a 16-character HMAC of the
+ *   truncated IP, user agent and site host under a salt replaced daily, so it
+ *   cannot be linked across days. Raw IPs and user
  *   agents are never stored. Query strings are dropped except UTM tags, and
  *   only the referrer's host is kept.
  */
@@ -40,11 +40,14 @@ class Tracker {
 	}
 
 	/**
-	 * Enqueues the beacon script on public pages when tracking is active.
+	 * Enqueues the beacon script on public pages when counting is on.
 	 * Logged-in editors are skipped so the site's own team is not counted.
+	 *
+	 * The page only carries the post id and the endpoint, nothing about the
+	 * visitor, so it works the same when a page cache serves it to everyone.
 	 */
 	public static function enqueue(): void {
-		if ( ! Settings::tracking_active() || is_admin() || is_preview() || current_user_can( 'edit_posts' ) ) {
+		if ( ! Settings::page_views_active() || is_admin() || is_preview() || current_user_can( 'edit_posts' ) ) {
 			return;
 		}
 
@@ -88,7 +91,7 @@ class Tracker {
 		$done = new \WP_REST_Response( null, 204 );
 		$done->header( 'Cache-Control', 'no-store' );
 
-		if ( ! Settings::tracking_active() || self::visitor_opted_out( $request ) ) {
+		if ( ! Settings::page_views_active() || self::visitor_opted_out( $request ) || self::is_site_editor() ) {
 			return $done;
 		}
 
@@ -108,23 +111,32 @@ class Tracker {
 			return $done;
 		}
 
-		$visitor = Hit::visitor_id( self::daily_salt(), self::client_ip(), $ua, $site_host );
-		if ( self::rate_limited( $visitor ) ) {
-			return $done;
+		// The id comes from the page, so only keep it when it is a public post.
+		if ( $hit['post_id'] > 0 && 'publish' !== get_post_status( $hit['post_id'] ) ) {
+			$hit['post_id'] = 0;
 		}
+
+		$visitor = Hit::visitor_id( self::daily_salt(), self::client_ip(), $ua, $site_host );
 
 		global $wpdb;
 		$table   = Schema::events_table();
-		$now_gmt = gmdate( 'Y-m-d H:i:s' );
+		$now     = time();
+		$now_gmt = gmdate( 'Y-m-d H:i:s', $now );
 
 		// A new session starts when this visitor has been idle for 30 minutes.
-		$recent = (int) $wpdb->get_var( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		// The same rows give the per-minute limit.
+		$seen = $wpdb->get_row( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
 			$wpdb->prepare(
-				"SELECT COUNT(*) FROM {$table} WHERE visitor = %s AND ts >= %s", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				"SELECT COUNT(*) recent, SUM(ts > %s) last_minute FROM {$table} WHERE visitor = %s AND ts >= %s", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				gmdate( 'Y-m-d H:i:s', $now - MINUTE_IN_SECONDS ),
 				$visitor,
-				gmdate( 'Y-m-d H:i:s', time() - self::SESSION_GAP )
-			)
+				gmdate( 'Y-m-d H:i:s', $now - self::SESSION_GAP )
+			),
+			ARRAY_A
 		);
+		if ( (int) ( $seen['last_minute'] ?? 0 ) >= self::RATE_LIMIT ) {
+			return $done;
+		}
 
 		$wpdb->insert( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
 			$table,
@@ -132,7 +144,7 @@ class Tracker {
 				'ts'           => $now_gmt,
 				'day'          => wp_date( 'Y-m-d' ),
 				'visitor'      => $visitor,
-				'is_entry'     => $recent > 0 ? 0 : 1,
+				'is_entry'     => (int) ( $seen['recent'] ?? 0 ) > 0 ? 0 : 1,
 				'path'         => $hit['path'],
 				'post_id'      => $hit['post_id'],
 				'referrer'     => $hit['referrer'],
@@ -176,11 +188,32 @@ class Tracker {
 		return $salt;
 	}
 
+	/**
+	 * Whether the beacon comes from a browser signed in as someone who edits
+	 * this site. Such pages carry no script, but a page cache may still serve
+	 * them one. Beacons have no nonce, so WordPress treats them as signed out
+	 * and the existing sign-in cookie is checked here instead.
+	 */
+	private static function is_site_editor(): bool {
+		$user_id = wp_validate_auth_cookie( '', 'logged_in' );
+		return $user_id && user_can( $user_id, 'edit_posts' );
+	}
+
+	/**
+	 * The visitor's address, used only as input for the daily visitor id and
+	 * never stored. Behind a CDN or proxy the forwarded address is used, or
+	 * every visitor would look like the same one. It can be faked, which
+	 * would only change that visitor's own id.
+	 */
 	private static function client_ip(): string {
-		if ( class_exists( '\WC_Geolocation' ) ) {
-			return (string) \WC_Geolocation::get_ip_address();
+		foreach ( array( 'HTTP_CF_CONNECTING_IP', 'HTTP_X_REAL_IP', 'HTTP_X_FORWARDED_FOR', 'REMOTE_ADDR' ) as $name ) {
+			$value = isset( $_SERVER[ $name ] ) ? sanitize_text_field( wp_unslash( $_SERVER[ $name ] ) ) : '';
+			$ip    = trim( explode( ',', $value )[0] );
+			if ( false !== filter_var( $ip, FILTER_VALIDATE_IP ) ) {
+				return $ip;
+			}
 		}
-		return isset( $_SERVER['REMOTE_ADDR'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REMOTE_ADDR'] ) ) : '';
+		return '';
 	}
 
 	/**
@@ -204,21 +237,6 @@ class Tracker {
 		return '';
 	}
 
-	/**
-	 * Per-visitor limit of RATE_LIMIT hits per minute. Uses the object cache
-	 * when one is installed, transients otherwise.
-	 */
-	private static function rate_limited( string $visitor ): bool {
-		$key = 'nsrl_' . $visitor . '_' . gmdate( 'YmdHi' );
-		if ( wp_using_ext_object_cache() ) {
-			wp_cache_add( $key, 0, 'nitrospark', MINUTE_IN_SECONDS * 2 );
-			return (int) wp_cache_incr( $key, 1, 'nitrospark' ) > self::RATE_LIMIT;
-		}
-		$count = (int) get_transient( $key ) + 1;
-		set_transient( $key, $count, MINUTE_IN_SECONDS * 2 );
-		return $count > self::RATE_LIMIT;
-	}
-
 	public static function attribute_order_id( $order_id ): void {
 		self::attribute( (int) $order_id );
 	}
@@ -230,13 +248,15 @@ class Tracker {
 	}
 
 	/**
+	 * Only when the owner chose it (see Settings::order_attribution_active()).
+	 *
 	 * Links a new order to the landing page, referrer and UTM tags of the
 	 * buyer's most recent session today. Uses the same daily visitor id as
 	 * page views, computed from the checkout request, so no cookie is needed.
 	 * Only coarse page data is stored: no customer details.
 	 */
 	private static function attribute( int $order_id ): void {
-		if ( $order_id <= 0 || ! Settings::tracking_active() || self::visitor_opted_out() ) {
+		if ( $order_id <= 0 || ! Settings::order_attribution_active() || self::visitor_opted_out() ) {
 			return;
 		}
 

@@ -69,6 +69,13 @@ check( 'not an array rejected', Hit::parse( 'x', 'shop.test' ), null );
 check( 'huge url rejected', Hit::parse( array( 'u' => 'https://shop.test/' . str_repeat( 'a', 3000 ) ), 'shop.test' ), null );
 check( 'root path', Hit::parse( array( 'u' => 'https://shop.test' ), 'shop.test' )['path'], '/' );
 
+// Paths: readable, never cut inside a character, never longer than the column.
+$long = Hit::parse( array( 'u' => 'https://shop.test/' . str_repeat( '%D7%A9', 300 ) . '/' ), 'shop.test' )['path'];
+check( 'long non-latin path fits the column', preg_match_all( '/./us', $long ), 255 );
+check( 'encoded path decoded', Hit::parse( array( 'u' => 'https://shop.test/caf%C3%A9/' ), 'shop.test' )['path'], '/café/' );
+check( 'invalid utf-8 kept encoded', Hit::parse( array( 'u' => 'https://shop.test/%E9t%E9/' ), 'shop.test' )['path'], '/%E9t%E9/' );
+check( 'control characters rejected', Hit::parse( array( 'u' => 'https://shop.test/a%00b' ), 'shop.test' ), null );
+
 // Buckets.
 check( 'day bucket', Hit::bucket( '2026-12-10', 'day' ), '2026-12-10' );
 check( 'week bucket (Thu -> Mon)', Hit::bucket( '2026-12-10', 'week' ), '2026-12-07' );

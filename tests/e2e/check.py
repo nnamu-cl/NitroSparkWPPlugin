@@ -23,6 +23,22 @@ tag = re.search(r'<script[^>]*ns-insights\.js[^>]*>', on)
 check("script loads async", bool(tag) and " async" in tag.group(0), True)
 check("script is small (< 2 KB)", (Path(__file__).resolve().parents[2] / "assets/insights/ns-insights.js").stat().st_size < 2048, True)
 
+off_settings = {"ns-page-views": "false", "ns-sales": "false"}
+clicks = load("settings_1.json")
+check("settings screen: all off first, then each switch works", clicks["log"], [
+    off_settings,
+    {**off_settings, "ns-page-views": "true"},
+    {"ns-page-views": "true", "ns-sales": "true", "ns-order-attribution": "false"},
+])
+check("settings screen fits a phone", clicks["sideways"], False)
+check("settings screen: order linking switched on", load("settings_2.json")["log"][-1]["ns-order-attribution"], "true")
+for name in ("sales_off.json", "sales_off_again.json"):
+    check(f"{name}: refused without the owner's choice", load(name).get("code"), "nitrospark_sales_off")
+check("order not linked while linking is off", (out / "attr_rows_off").read_text().strip(), "0")
+unlinked = load("sales_unlinked.json")
+check("linking off again: totals yes, links no", (unlinked["totals"]["orders"], unlinked["attribution"]["attributed_orders"]), (4, 0))
+check("no PHP or database errors logged", (out / "errors.txt").read_text(), "")
+
 status = load("status.json")
 check("status: woocommerce active", status["woocommerce_active"], True)
 check("status: tracking enabled", status["tracking_enabled"], True)

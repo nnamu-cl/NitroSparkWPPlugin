@@ -50,8 +50,8 @@ final class NitroSpark {
 		// Guards for the restricted NitroSpark publisher account.
 		NitroSpark\Core\ServiceUser::register_hooks();
 
-		// Insights (plugin-connected sites only): schema upgrades, opt-in
-		// tracker and the daily rollup job.
+		// Insights (off until an administrator turns it on): table upgrades,
+		// the article view counter and its daily job.
 		add_action( 'plugins_loaded', [ NitroSpark\Insights\Schema::class, 'maybe_upgrade' ] );
 		NitroSpark\Insights\Tracker::register_hooks();
 		NitroSpark\Insights\Traffic::register_hooks();
@@ -74,8 +74,6 @@ final class NitroSpark {
 	}
 
 	public function activate(): void {
-		NitroSpark\Insights\Schema::install();
-		NitroSpark\Insights\Traffic::ensure_scheduled();
 		flush_rewrite_rules();
 	}
 

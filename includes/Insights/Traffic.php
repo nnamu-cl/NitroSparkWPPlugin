@@ -23,7 +23,10 @@ class Traffic {
 
 	public const CRON_HOOK = 'nitrospark_insights_daily';
 
-	/** Maximum distinct values kept per dimension per day in the rollup. */
+	/**
+	 * Maximum distinct values kept per dimension per day in the rollup.
+	 * Posts have no maximum, so an article that is missing had no views.
+	 */
 	private const ROLLUP_LIMIT = 500;
 
 	/**
@@ -46,8 +49,12 @@ class Traffic {
 		add_action( 'init', array( self::class, 'ensure_scheduled' ) );
 	}
 
+	/**
+	 * Runs wherever the tables exist, also after counting is turned off, so
+	 * old raw page views are still deleted on time.
+	 */
 	public static function ensure_scheduled(): void {
-		if ( ! wp_next_scheduled( self::CRON_HOOK ) ) {
+		if ( Schema::is_installed() && ! wp_next_scheduled( self::CRON_HOOK ) ) {
 			// Shortly after midnight UTC; the job rolls up every finished site-local day.
 			wp_schedule_event( strtotime( 'tomorrow 00:15 UTC' ), 'daily', self::CRON_HOOK );
 		}
@@ -108,7 +115,8 @@ class Traffic {
 	}
 
 	/**
-	 * Aggregates one day's raw rows into rollup rows.
+	 * Aggregates one day's raw rows into rollup rows. The total comes last,
+	 * because it marks the day as finished once it is stored.
 	 *
 	 * @return array<int,array{day:string,dim:string,value:string,pageviews:int,visitors:int,sessions:int}>
 	 */
@@ -124,25 +132,22 @@ class Traffic {
 		if ( ! $total || 0 === (int) $total['pv'] ) {
 			return array();
 		}
-		$rows[] = self::row( $day, 'total', '', $total['pv'], $total['v'], $total['s'] );
 
 		foreach ( self::DIMENSIONS as $dim => $column ) {
-			$where   = 'landing' === $dim ? 'AND is_entry = 1' : '';
+			$where   = array( 'landing' => 'AND is_entry = 1', 'post' => 'AND post_id > 0' )[ $dim ] ?? '';
 			$results = $wpdb->get_results( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
 				$wpdb->prepare(
 					"SELECT {$column} val, COUNT(*) pv, COUNT(DISTINCT visitor) v, SUM(is_entry) s FROM {$events} WHERE day = %s {$where} GROUP BY {$column} ORDER BY pv DESC LIMIT %d", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 					$day,
-					self::ROLLUP_LIMIT
+					'post' === $dim ? PHP_INT_MAX : self::ROLLUP_LIMIT
 				),
 				ARRAY_A
 			);
 			foreach ( $results as $r ) {
-				if ( 'post' === $dim && 0 === (int) $r['val'] ) {
-					continue;
-				}
 				$rows[] = self::row( $day, $dim, (string) $r['val'], $r['pv'], $r['v'], $r['s'] );
 			}
 		}
+		$rows[] = self::row( $day, 'total', '', $total['pv'], $total['v'], $total['s'] );
 		return $rows;
 	}
 
@@ -160,38 +165,39 @@ class Traffic {
 	/**
 	 * Aggregates for a site-local date range (inclusive).
 	 *
-	 * Rolled-up days come from the rollup table; days not rolled up yet
-	 * (today, or before the first cron run) are computed from raw rows.
-	 * Multi-day visitor counts are the sum of daily unique visitors, so a
-	 * person who visits on two days counts twice (no cross-day id exists).
+	 * Finished days come from the rollup table; today is computed from raw
+	 * rows. Multi-day visitor counts are the sum of daily unique visitors, so
+	 * a person who visits on two days counts twice (no cross-day id exists).
+	 *
+	 * @param int $limit Size of each top list.
+	 * @param int $page  Which page of the top lists, from 1.
 	 */
-	public static function report( string $after, string $before, string $interval, int $limit ): array {
+	public static function report( string $after, string $before, string $interval, int $limit, int $page = 1 ): array {
 		global $wpdb;
 		$daily = Schema::daily_table();
 
-		$rows = $wpdb->get_results( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
-			$wpdb->prepare( "SELECT day, dim, value, pageviews, visitors, sessions FROM {$daily} WHERE day BETWEEN %s AND %s", $after, $before ), // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-			ARRAY_A
+		// WP-Cron may be late or switched off, so finish the past days first.
+		self::run_daily();
+
+		// Grouped by the database, so memory use does not grow with the range.
+		$rows = array_merge(
+			$wpdb->get_results( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+				$wpdb->prepare( "SELECT dim, value, SUM(pageviews) pageviews, SUM(visitors) visitors, SUM(sessions) sessions FROM {$daily} WHERE day BETWEEN %s AND %s AND dim <> 'total' GROUP BY dim, value", $after, $before ), // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				ARRAY_A
+			),
+			$wpdb->get_results( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+				$wpdb->prepare( "SELECT day, dim, value, pageviews, visitors, sessions FROM {$daily} WHERE day BETWEEN %s AND %s AND dim = 'total'", $after, $before ), // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				ARRAY_A
+			)
 		);
 
-		$rolled = array();
-		foreach ( $rows as $r ) {
-			if ( 'total' === $r['dim'] ) {
-				$rolled[ $r['day'] ] = true;
-			}
+		$today = wp_date( 'Y-m-d' );
+		if ( $after <= $today && $today <= $before ) {
+			$rows = array_merge( $rows, self::compute_day( $today ) );
 		}
 
-		$events   = Schema::events_table();
-		$raw_days = $wpdb->get_col( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
-			$wpdb->prepare( "SELECT DISTINCT day FROM {$events} WHERE day BETWEEN %s AND %s", $after, $before ) // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-		);
-		foreach ( $raw_days as $day ) {
-			if ( empty( $rolled[ $day ] ) ) {
-				$rows = array_merge( $rows, self::compute_day( (string) $day ) );
-			}
-		}
-
-		$totals    = array( 'pageviews' => 0, 'visitors' => 0, 'sessions' => 0 );
+		$zero      = array( 'pageviews' => 0, 'visitors' => 0, 'sessions' => 0 );
+		$totals    = $zero;
 		$intervals = array();
 		$dims      = array();
 		foreach ( $rows as $r ) {
@@ -201,12 +207,12 @@ class Traffic {
 				'sessions'  => (int) $r['sessions'],
 			);
 			if ( 'total' === $r['dim'] ) {
-				$bucket = Hit::bucket( $r['day'], $interval );
-				$intervals[ $bucket ] = self::add( $intervals[ $bucket ] ?? array( 'pageviews' => 0, 'visitors' => 0, 'sessions' => 0 ), $metrics );
+				$bucket               = Hit::bucket( $r['day'], $interval );
+				$intervals[ $bucket ] = self::add( $intervals[ $bucket ] ?? $zero, $metrics );
 				$totals               = self::add( $totals, $metrics );
 				continue;
 			}
-			$dims[ $r['dim'] ][ $r['value'] ] = self::add( $dims[ $r['dim'] ][ $r['value'] ] ?? array( 'pageviews' => 0, 'visitors' => 0, 'sessions' => 0 ), $metrics );
+			$dims[ $r['dim'] ][ $r['value'] ] = self::add( $dims[ $r['dim'] ][ $r['value'] ] ?? $zero, $metrics );
 		}
 		ksort( $intervals );
 
@@ -217,23 +223,47 @@ class Traffic {
 
 		$top = array();
 		foreach ( array_keys( self::DIMENSIONS ) as $dim ) {
-			$values = $dims[ $dim ] ?? array();
-			$sort   = 'landing' === $dim ? 'sessions' : 'pageviews';
-			uasort( $values, fn( $a, $b ) => $b[ $sort ] <=> $a[ $sort ] );
 			$list = array();
-			foreach ( array_slice( $values, 0, $limit, true ) as $value => $m ) {
+			foreach ( $dims[ $dim ] ?? array() as $value => $m ) {
 				$list[] = array( 'value' => (string) $value ) + $m;
 			}
-			$top[ $dim ] = $list;
+			// Ties are ordered by value, so pages of the list never overlap.
+			$sort = 'landing' === $dim ? 'sessions' : 'pageviews';
+			usort( $list, fn( $a, $b ) => array( $b[ $sort ], $a['value'] ) <=> array( $a[ $sort ], $b['value'] ) );
+			$top[ $dim ] = array_slice( $list, ( $page - 1 ) * $limit, $limit );
 		}
-		$top['post'] = self::describe_posts( $top['post'] );
+		$top['post'] = array_map( fn( $item ) => array_merge( $item, self::describe_post( (int) $item['value'] ) ), $top['post'] );
 
 		$totals['pageviews_per_session'] = $totals['sessions'] > 0 ? round( $totals['pageviews'] / $totals['sessions'], 2 ) : 0;
 
+		return self::envelope( $totals, $series, $top, $limit, $page, count( $dims['post'] ?? array() ) );
+	}
+
+	/**
+	 * The same shape with nothing in it, for sites that do not count views.
+	 */
+	public static function empty_report( int $limit, int $page ): array {
+		return self::envelope(
+			array( 'pageviews' => 0, 'visitors' => 0, 'sessions' => 0, 'pageviews_per_session' => 0 ),
+			array(),
+			array_fill_keys( array_keys( self::DIMENSIONS ), array() ),
+			$limit,
+			$page,
+			0
+		);
+	}
+
+	private static function envelope( array $totals, array $series, array $top, int $limit, int $page, int $posts_total ): array {
 		return array(
 			'totals'    => $totals,
 			'intervals' => $series,
 			'top'       => $top,
+			// posts_total: how many different posts had views in the range.
+			'paging'    => array(
+				'page'        => $page,
+				'limit'       => $limit,
+				'posts_total' => $posts_total,
+			),
 		);
 	}
 
@@ -245,28 +275,23 @@ class Traffic {
 	}
 
 	/**
-	 * Adds title, URL and whether NitroSpark published it, for post rows.
-	 */
-	public static function describe_posts( array $list ): array {
-		foreach ( $list as &$item ) {
-			$item = array_merge( $item, self::describe_post( (int) $item['value'] ) );
-		}
-		return $list;
-	}
-
-	/**
-	 * @return array{post_id:int,title:string,url:string,post_type:string,is_nitrospark:bool}
+	 * What identifies an article: its post id, and its address as url and path.
+	 *
+	 * @return array{post_id:int,title:string,url:string,path:string,post_type:string,is_nitrospark:bool}
 	 */
 	public static function describe_post( int $post_id ): array {
 		$post = $post_id > 0 ? get_post( $post_id ) : null;
 		if ( ! $post || 'publish' !== $post->post_status ) {
-			return array( 'post_id' => $post_id, 'title' => '', 'url' => '', 'post_type' => '', 'is_nitrospark' => false );
+			return array( 'post_id' => $post_id, 'title' => '', 'url' => '', 'path' => '', 'post_type' => '', 'is_nitrospark' => false );
 		}
 		$service_user = (int) get_option( ServiceUser::OPTION, 0 );
+		$url          = (string) get_permalink( $post );
 		return array(
 			'post_id'       => $post_id,
 			'title'         => html_entity_decode( get_the_title( $post ), ENT_QUOTES ),
-			'url'           => (string) get_permalink( $post ),
+			'url'           => $url,
+			// Written like the paths in the page list, so the two can be matched.
+			'path'          => (string) Hit::clean_path( (string) ( wp_parse_url( $url, PHP_URL_PATH ) ?: '/' ) ),
 			'post_type'     => $post->post_type,
 			'is_nitrospark' => $service_user > 0 && (int) $post->post_author === $service_user,
 		);

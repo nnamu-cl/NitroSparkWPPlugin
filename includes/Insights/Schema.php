@@ -12,7 +12,8 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 /**
- * Creates and upgrades the Insights tables with dbDelta.
+ * Creates and upgrades the Insights tables with dbDelta. They are created when
+ * an administrator turns article view counting on, not on update or activation.
  *
  * Tables
  *   {prefix}nitrospark_events       raw page views, kept for the retention period
@@ -23,6 +24,7 @@ class Schema {
 
 	public const DB_VERSION        = '1';
 	public const DB_VERSION_OPTION = 'nitrospark_insights_db_version';
+	private const RETRY_TRANSIENT  = 'nitrospark_ins_db_retry';
 
 	public static function events_table(): string {
 		global $wpdb;
@@ -40,18 +42,87 @@ class Schema {
 	}
 
 	/**
-	 * Runs dbDelta when the stored schema version is behind. Called on
-	 * activation and on every load (cheap option read), because WordPress
-	 * does not run the activation hook when a plugin is updated in place.
+	 * Brings the tables up to date on sites that count views. Runs on every
+	 * load (one cheap option read), because WordPress does not run the
+	 * activation hook when a plugin is updated in place. Sites that never
+	 * turned counting on get no tables at all.
 	 */
 	public static function maybe_upgrade(): void {
-		if ( get_option( self::DB_VERSION_OPTION ) === self::DB_VERSION ) {
+		if ( ! Settings::get()['page_views'] || self::is_current() || get_transient( self::RETRY_TRANSIENT ) ) {
 			return;
 		}
-		self::install();
+		if ( ! self::install() ) {
+			// Do not try again on every page load.
+			set_transient( self::RETRY_TRANSIENT, 1, 10 * MINUTE_IN_SECONDS );
+		}
 	}
 
-	public static function install(): void {
+	/** Whether the tables exist in the current version. */
+	public static function is_current(): bool {
+		return get_option( self::DB_VERSION_OPTION ) === self::DB_VERSION;
+	}
+
+	/** Whether the tables were ever created on this site. */
+	public static function is_installed(): bool {
+		return false !== get_option( self::DB_VERSION_OPTION );
+	}
+
+	/**
+	 * Creates or upgrades the tables, once. Requests can arrive together, so
+	 * a database lock lets one of them do the work while the others wait.
+	 *
+	 * @return bool Whether the tables are in place.
+	 */
+	public static function install(): bool {
+		if ( self::is_current() ) {
+			return true;
+		}
+
+		global $wpdb;
+		// GET_LOCK is server wide, so the name is unique to this site's tables.
+		$lock   = 'nitrospark_db_' . md5( ( defined( 'DB_NAME' ) ? DB_NAME : '' ) . '|' . $wpdb->prefix );
+		$quiet  = $wpdb->suppress_errors( true );
+		$locked = $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, 10)', $lock ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		$wpdb->suppress_errors( $quiet );
+		if ( '0' === (string) $locked ) {
+			return false; // Another request is still working on it.
+		}
+		// Null means this database has no GET_LOCK (some clusters): go on without it.
+
+		// Another request may have finished while this one waited, so read
+		// the version from the database rather than this request's cache.
+		wp_cache_delete( 'alloptions', 'options' );
+		wp_cache_delete( 'notoptions', 'options' );
+		wp_cache_delete( self::DB_VERSION_OPTION, 'options' );
+
+		$done = self::is_current();
+		if ( ! $done ) {
+			self::create_tables();
+			$done = self::tables_exist();
+			if ( $done ) {
+				update_option( self::DB_VERSION_OPTION, self::DB_VERSION, true );
+				Traffic::ensure_scheduled();
+			}
+		}
+
+		if ( null !== $locked ) {
+			$wpdb->query( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $lock ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		}
+		return $done;
+	}
+
+	private static function tables_exist(): bool {
+		global $wpdb;
+		foreach ( array( self::events_table(), self::daily_table(), self::attribution_table() ) as $table ) {
+			$found = $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $table ) ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+			if ( strtolower( $table ) !== strtolower( (string) $found ) ) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	private static function create_tables(): void {
 		global $wpdb;
 		require_once ABSPATH . 'wp-admin/includes/upgrade.php';
 
@@ -110,18 +181,5 @@ class Schema {
   KEY created (created)
 ) {$charset};"
 		);
-
-		update_option( self::DB_VERSION_OPTION, self::DB_VERSION, false );
-	}
-
-	/**
-	 * Drops every Insights table. Used by uninstall.php only.
-	 */
-	public static function drop(): void {
-		global $wpdb;
-		foreach ( array( self::events_table(), self::daily_table(), self::attribution_table() ) as $table ) {
-			$wpdb->query( "DROP TABLE IF EXISTS {$table}" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-		}
-		delete_option( self::DB_VERSION_OPTION );
 	}
 }

@@ -178,7 +178,7 @@ export function fetchInsightsSettings() {
 	return wpFetch('admin/insights/settings');
 }
 
-/** POST admin/insights/settings with { tracking_enabled?, retention_days? } */
+/** POST admin/insights/settings with any of { page_views, sales, order_attribution, retention_days } */
 export function saveInsightsSettings(changes) {
 	return wpFetch('admin/insights/settings', { method: 'POST', body: JSON.stringify(changes) });
 }

@@ -12,54 +12,76 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 /**
- * Site-level settings for Insights, stored in one non-autoloaded option.
+ * The site owner's data choices, stored in one option.
  *
- * Tracking is OFF by default. It only runs when a site administrator turns it
- * on in the NitroSpark admin page AND the site is connected to NitroSpark.
+ * Every choice is OFF until an administrator turns it on, on a new install
+ * and after an update alike: a missing option means everything is off.
+ *
+ *   page_views         count article views on this site and let NitroSpark read the totals
+ *   sales              let NitroSpark read WooCommerce sales totals
+ *   order_attribution  link orders to the page that brought the buyer (needs both of the above)
  */
 class Settings {
 
 	public const OPTION = 'nitrospark_insights_settings';
+
+	public const CHOICES = array( 'page_views', 'sales', 'order_attribution' );
 
 	public const MIN_RETENTION_DAYS     = 1;
 	public const MAX_RETENTION_DAYS     = 365;
 	public const DEFAULT_RETENTION_DAYS = 30;
 
 	/**
-	 * @return array{tracking_enabled:bool,retention_days:int}
+	 * @return array{page_views:bool,sales:bool,order_attribution:bool,retention_days:int}
 	 */
 	public static function get(): array {
 		$stored = get_option( self::OPTION, array() );
 		$stored = is_array( $stored ) ? $stored : array();
 
-		return array(
-			'tracking_enabled' => ! empty( $stored['tracking_enabled'] ),
-			'retention_days'   => self::clamp_retention( $stored['retention_days'] ?? self::DEFAULT_RETENTION_DAYS ),
-		);
+		$settings = array();
+		foreach ( self::CHOICES as $choice ) {
+			$settings[ $choice ] = true === ( $stored[ $choice ] ?? false );
+		}
+		$settings['retention_days'] = self::clamp_retention( $stored['retention_days'] ?? self::DEFAULT_RETENTION_DAYS );
+		return $settings;
 	}
 
 	/**
 	 * Saves the given fields (others keep their current value).
 	 *
-	 * @param array<string,mixed> $input Fields to change.
-	 * @return array{tracking_enabled:bool,retention_days:int}
+	 * @param array<string,mixed> $input Fields to change. Choices must be booleans.
+	 * @return array<string,mixed>|\WP_Error The saved settings.
 	 */
-	public static function update( array $input ): array {
-		$current = self::get();
+	public static function update( array $input ) {
+		$settings = self::get();
 
-		if ( array_key_exists( 'tracking_enabled', $input ) ) {
-			$current['tracking_enabled'] = rest_sanitize_boolean( $input['tracking_enabled'] );
+		foreach ( self::CHOICES as $choice ) {
+			if ( ! array_key_exists( $choice, $input ) ) {
+				continue;
+			}
+			// Consent must be unambiguous, so anything that is not clearly
+			// true or false is refused rather than guessed.
+			if ( ! rest_is_boolean( $input[ $choice ] ) ) {
+				/* translators: %s: name of the setting. */
+				return new \WP_Error( 'nitrospark_invalid_choice', sprintf( __( '%s must be true or false.', 'nitrospark' ), $choice ), array( 'status' => 400 ) );
+			}
+			$settings[ $choice ] = rest_sanitize_boolean( $input[ $choice ] );
 		}
 		if ( array_key_exists( 'retention_days', $input ) ) {
-			$current['retention_days'] = self::clamp_retention( $input['retention_days'] );
+			$settings['retention_days'] = self::clamp_retention( $input['retention_days'] );
 		}
 
-		update_option( self::OPTION, $current, false );
-		return $current;
+		// The tables only exist on sites that count views.
+		if ( $settings['page_views'] && ! Schema::install() ) {
+			return new \WP_Error( 'nitrospark_tables_failed', __( 'Article view counting could not be turned on: the database tables could not be created.', 'nitrospark' ), array( 'status' => 500 ) );
+		}
+
+		update_option( self::OPTION, $settings, true );
+		return $settings;
 	}
 
 	public static function clamp_retention( $value ): int {
-		$days = (int) $value;
+		$days = is_numeric( $value ) ? (int) $value : 0;
 		if ( $days <= 0 ) {
 			$days = self::DEFAULT_RETENTION_DAYS;
 		}
@@ -74,9 +96,25 @@ class Settings {
 	}
 
 	/**
-	 * True when the tracker should run: connected and opted in.
+	 * True when views are being counted: turned on and connected.
 	 */
-	public static function tracking_active(): bool {
-		return self::is_connected() && self::get()['tracking_enabled'];
+	public static function page_views_active(): bool {
+		return self::get()['page_views'] && self::is_connected();
+	}
+
+	/**
+	 * True when NitroSpark may read sales totals.
+	 */
+	public static function sales_active(): bool {
+		return self::get()['sales'] && self::is_connected();
+	}
+
+	/**
+	 * True when orders are linked to landing pages. Needs its own choice plus
+	 * both data sources it combines.
+	 */
+	public static function order_attribution_active(): bool {
+		$settings = self::get();
+		return $settings['order_attribution'] && $settings['page_views'] && $settings['sales'] && self::is_connected();
 	}
 }

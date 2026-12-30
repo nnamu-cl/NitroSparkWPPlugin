@@ -28,15 +28,25 @@ Route::prefix(
 			'\NitroSpark\Controllers\Auth\Actions@permission'
 		);
 
-		// Insights settings for the NitroSpark admin page (administrator cookie + REST nonce).
+		// The site owner's data choices. Administrators only, never the site key.
 		$route->get(
-			'/admin/insights/settings',
+			'/admin/insights',
 			'\NitroSpark\Controllers\NitroSpark\InsightsSettings@get',
 			'\NitroSpark\Controllers\NitroSpark\InsightsSettings@permission'
 		);
 		$route->post(
-			'/admin/insights/settings',
+			'/admin/insights',
 			'\NitroSpark\Controllers\NitroSpark\InsightsSettings@update',
+			'\NitroSpark\Controllers\NitroSpark\InsightsSettings@permission'
+		);
+		$route->get(
+			'/admin/insights/settings',
+			'\NitroSpark\Controllers\NitroSpark\InsightsSettings@get_all',
+			'\NitroSpark\Controllers\NitroSpark\InsightsSettings@permission'
+		);
+		$route->post(
+			'/admin/insights/settings',
+			'\NitroSpark\Controllers\NitroSpark\InsightsSettings@update_all',
 			'\NitroSpark\Controllers\NitroSpark\InsightsSettings@permission'
 		);
 
@@ -70,7 +80,8 @@ Route::prefix(
 		$route->get( '/actions/wc/products', '\NitroSpark\Controllers\NitroSpark\WooCommerce@get_products' );
 		$route->get( '/actions/wc/products/categories', '\NitroSpark\Controllers\NitroSpark\WooCommerce@get_product_categories' );
 
-		// Insights: aggregate sales and traffic data (no personal data).
+		// Insights: aggregate sales and traffic data (no personal data). Each
+		// one also needs the site owner's own choice, see InsightsSettings.
 		// The beacon endpoint the tracker posts to is registered separately
 		// in Insights\Tracker, because anonymous visitors call it.
 		$route->get( '/insights/status', '\NitroSpark\Controllers\NitroSpark\Insights@status' );

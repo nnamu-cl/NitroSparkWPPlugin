@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # End-to-end test for NitroSpark Insights against a throwaway WordPress +
-# WooCommerce in docker. Usage: tests/e2e/run.sh [--keep]
+# WooCommerce in docker. Upgrade and no-WooCommerce checks are in upgrade.py.
+# Usage: NS_ZIP=/path/nitrospark.zip PLAYWRIGHT_DIR=/dir/with/playwright tests/e2e/run.sh [--keep]
 # Prints a JSON summary to tests/e2e/out/summary.json and exits non-zero on
 # any failed check. Containers and volumes are removed unless --keep.
 set -euo pipefail
@@ -18,16 +19,17 @@ wp() { $DC exec -T cli php -d memory_limit=512M /usr/local/bin/wp "$@"; }
 # Test-only key; random per run, never printed.
 KEY="e2e-$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n')"
 echo "$KEY" > "$OUT/key"; chmod 600 "$OUT/key"
+PASS="$(head -c 12 /dev/urandom | od -An -tx1 | tr -d ' \n')"
 
 $DC up -d
 for i in $(seq 1 60); do curl -fs -o /dev/null "$SITE/wp-login.php" && break; sleep 2; done
 
-wp core install --url="$SITE" --title="NS E2E" --admin_user=admin --admin_password="e2e-admin-$RANDOM" --admin_email=admin@example.test --skip-email
+wp core install --url="$SITE" --title="NS E2E" --admin_user=admin --admin_password="$PASS" --admin_email=admin@example.test --skip-email
 wp option update timezone_string UTC
 wp rewrite structure '/%postname%/'
 wp plugin install woocommerce --activate
-wp plugin activate nitrospark
-wp plugin is-active nitrospark || { echo 'nitrospark did not activate'; wp plugin activate nitrospark; wp plugin is-active nitrospark; }
+wp plugin install /package/nitrospark.zip --activate
+wp plugin is-active nitrospark
 wp option update woocommerce_cheque_settings '{"enabled":"yes","title":"Cheque"}' --format=json
 wp option update woocommerce_coming_soon no
 wp option update woocommerce_currency USD
@@ -41,7 +43,7 @@ done
 wp option update nitrospark_auth_key "$KEY" >/dev/null
 wp eval 'NitroSpark\Core\ServiceUser::ensure();'
 
-wp eval-file wp-content/plugins/nitrospark/tests/e2e/seed.php > "$OUT/seed.json"
+wp eval-file /e2e/seed.php > "$OUT/seed.json"
 POST_URL=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["post_url"])' "$OUT/seed.json")
 POST_ID=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["post_id"])' "$OUT/seed.json")
 GAMMA=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["products"]["gamma"])' "$OUT/seed.json")
@@ -55,12 +57,19 @@ beacon() { # ua, json, extra curl args...
   curl -fsS -o /dev/null -w '%{http_code}\n' -X POST -H 'Content-Type: text/plain' -A "$ua" "$@" --data-binary "$body" "$HIT"
 }
 
-# 1. Tracking is OFF by default: the script is not on the page and hits are dropped.
+api() { curl -sS -H "X-NitroSpark-Key: $KEY" "$SITE/wp-json/nitrospark/v1/insights/$1"; }
+
+# 1. Everything is OFF by default: no script, hits are dropped, the site key cannot read sales.
+api "sales" > "$OUT/sales_off.json"
 curl -fsS -A "$UA1" "$POST_URL" > "$OUT/page_off.html"
 beacon "$UA1" "{\"u\":\"$POST_URL\",\"r\":\"\",\"p\":$POST_ID}" > /dev/null
 
-# 2. Turn tracking on (what the admin toggle saves).
-wp eval 'NitroSpark\Insights\Settings::update(["tracking_enabled"=>true,"retention_days"=>30]);'
+# 2. An administrator turns counting and sales on with the real switches.
+# Linking orders to articles stays off for now.
+settings() { # click ids as JSON, output folder
+  node browser.mjs settings "$SITE" "{\"user\":\"admin\",\"password\":\"$PASS\",\"out\":\"$2\",\"click\":$1}"
+}
+settings '["ns-page-views","ns-sales"]' "$OUT/screens" > "$OUT/settings_1.json"
 curl -fsS -A "$UA1" "$POST_URL" > "$OUT/page_on.html"
 
 # Visitor 1 lands on the NitroSpark article from Google with UTM tags, then visits the shop.
@@ -76,16 +85,27 @@ beacon "$UA1" '{"u":"https://evil.example/","r":"","p":0}'
 beacon "$UA1" 'not json'
 
 # Visitor 1 buys 1 x Gamma Sock (5.00) through the WooCommerce Store API checkout.
-HDRS="$OUT/h.txt"
-curl -fsS -D "$HDRS" -o /dev/null -A "$UA1" "$SITE/wp-json/wc/store/v1/cart"
-CT=$(grep -i '^cart-token:' "$HDRS" | cut -d' ' -f2 | tr -d '\r')
-NONCE=$(grep -i '^nonce:' "$HDRS" | cut -d' ' -f2 | tr -d '\r')
-curl -fsS -o /dev/null -A "$UA1" -H "Cart-Token: $CT" -H "Nonce: $NONCE" -H 'Content-Type: application/json' \
-  -d "{\"id\":$GAMMA,\"quantity\":1}" "$SITE/wp-json/wc/store/v1/cart/add-item"
-curl -fsS -A "$UA1" -H "Cart-Token: $CT" -H "Nonce: $NONCE" -H 'Content-Type: application/json' \
-  -d '{"billing_address":{"first_name":"Test","last_name":"Buyer","address_1":"1 Test St","city":"Testville","postcode":"12345","country":"US","state":"CA","email":"buyer@example.test","phone":"555"},"payment_method":"cheque"}' \
-  "$SITE/wp-json/wc/store/v1/checkout" > "$OUT/checkout.json"
-CHECKOUT_ORDER=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["order_id"])' "$OUT/checkout.json")
+checkout() { # prints the order id
+  local hdrs="$OUT/h.txt" ct nonce
+  curl -fsS -D "$hdrs" -o /dev/null -A "$UA1" "$SITE/wp-json/wc/store/v1/cart"
+  ct=$(grep -i '^cart-token:' "$hdrs" | cut -d' ' -f2 | tr -d '\r')
+  nonce=$(grep -i '^nonce:' "$hdrs" | cut -d' ' -f2 | tr -d '\r')
+  curl -fsS -o /dev/null -A "$UA1" -H "Cart-Token: $ct" -H "Nonce: $nonce" -H 'Content-Type: application/json' \
+    -d "{\"id\":$GAMMA,\"quantity\":1}" "$SITE/wp-json/wc/store/v1/cart/add-item"
+  curl -fsS -A "$UA1" -H "Cart-Token: $ct" -H "Nonce: $nonce" -H 'Content-Type: application/json' \
+    -d '{"billing_address":{"first_name":"Test","last_name":"Buyer","address_1":"1 Test St","city":"Testville","postcode":"12345","country":"US","state":"CA","email":"buyer@example.test","phone":"555"},"payment_method":"cheque"}' \
+    "$SITE/wp-json/wc/store/v1/checkout" | python3 -c 'import json,sys;print(json.load(sys.stdin)["order_id"])'
+}
+count_attr() { wp db query "SELECT COUNT(*) FROM wp_nitrospark_order_attr" --skip-column-names; }
+
+# With only views and sales on, an order is not linked to anything.
+UNLINKED=$(checkout)
+count_attr > "$OUT/attr_rows_off"
+wp eval "wc_get_order($UNLINKED)->delete(true);"
+
+# The owner also turns on linking orders to articles.
+settings '["ns-order-attribution"]' "$OUT/screens-linked" > "$OUT/settings_2.json"
+CHECKOUT_ORDER=$(checkout)
 # Cheque orders start on-hold; mark it paid.
 wp eval "wc_get_order($CHECKOUT_ORDER)->update_status('processing');"
 
@@ -104,7 +124,6 @@ wp action-scheduler run --quiet || true
 wp action-scheduler run --quiet || true
 
 AFTER=$(date -u -d '-2 days' +%F); BEFORE=$(date -u +%F)
-api() { curl -sS -H "X-NitroSpark-Key: $KEY" "$SITE/wp-json/nitrospark/v1/insights/$1"; }
 api "status" > "$OUT/status.json"
 api "sales?after=$AFTER&before=$BEFORE&refresh=1&source=lookup" > "$OUT/sales_lookup.json"
 api "sales?after=$AFTER&before=$BEFORE&refresh=1&source=orders" > "$OUT/sales_orders.json"
@@ -114,9 +133,16 @@ api "traffic?after=$AFTER&before=$BEFORE&refresh=1" > "$OUT/traffic.json"
 curl -sS -o /dev/null -w '%{http_code}' "$SITE/wp-json/nitrospark/v1/insights/sales" > "$OUT/nokey_status"
 curl -sS -o /dev/null -w '%{http_code}' -H 'X-NitroSpark-Key: wrong' "$SITE/wp-json/nitrospark/v1/insights/traffic" > "$OUT/badkey_status"
 curl -sS -o /dev/null -w '%{http_code}' -H "X-NitroSpark-Key: $KEY" "$SITE/wp-json/nitrospark/v1/insights/sales?after=bad" > "$OUT/baddate_status"
-curl -sS -o /dev/null -w '%{http_code}' -X POST "$SITE/wp-json/nitrospark/v1/admin/insights/settings" -d '{"tracking_enabled":false}' > "$OUT/settings_anon_status"
-wp db query "SELECT COUNT(*) FROM wp_nitrospark_order_attr" --skip-column-names > "$OUT/attr_rows"
+curl -sS -o /dev/null -w '%{http_code}' -X POST "$SITE/wp-json/nitrospark/v1/admin/insights/settings" -d '{"page_views":false}' > "$OUT/settings_anon_status"
+count_attr > "$OUT/attr_rows"
 wp db query "SHOW COLUMNS FROM wp_nitrospark_events" --skip-column-names > "$OUT/event_columns"
+
+# Switching a choice off closes its data at once, also when a result was cached.
+wp eval 'NitroSpark\Insights\Settings::update(["order_attribution"=>false]);'
+api "sales?after=$AFTER&before=$BEFORE" > "$OUT/sales_unlinked.json"
+wp eval 'NitroSpark\Insights\Settings::update(["sales"=>false]);'
+api "sales?after=$AFTER&before=$BEFORE" > "$OUT/sales_off_again.json"
+$DC exec -T cli sh -c 'grep -iE "fatal|database error|plugins/nitrospark" wp-content/debug.log || true' > "$OUT/errors.txt"
 
 python3 check.py "$OUT" "$CHECKOUT_ORDER" "$POST_ID"
 

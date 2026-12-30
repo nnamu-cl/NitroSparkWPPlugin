@@ -120,7 +120,9 @@ const WP_PLUGIN = {
 		TRAFFIC:  `${WP_BASE}/insights/traffic`,
 		/** POST - anonymous page view beacon (public) */
 		HIT:      `${WP_BASE}/insights/hit`,
-		/** GET / POST - tracking settings (admin cookie + nonce) */
+		/** GET / POST - the owner's choices, fixed contract (administrator) */
+		CHOICES:  `${WP_BASE}/admin/insights`,
+		/** GET / POST - same settings plus the extras on this page (administrator) */
 		SETTINGS: `${WP_BASE}/admin/insights/settings`,
 	},
 };

@@ -104,8 +104,8 @@ class Hit {
 		$path = '' === $path ? '/' : $path;
 		// Keep the path only. Query strings can carry personal data (emails,
 		// tokens, search terms), so they are dropped except for UTM tags.
-		$path = substr( rawurldecode( $path ), 0, 255 );
-		if ( 1 === preg_match( '/[\x00-\x1F\x7F]/', $path ) ) {
+		$path = self::clean_path( $path );
+		if ( null === $path ) {
 			return null;
 		}
 
@@ -141,6 +141,19 @@ class Hit {
 			'utm_medium'   => $utm['utm_medium'],
 			'utm_campaign' => $utm['utm_campaign'],
 		);
+	}
+
+	/**
+	 * A URL path as readable text, at most 255 characters (the column size).
+	 * Never cut in the middle of a character: the database refuses such rows.
+	 */
+	public static function clean_path( string $path ): ?string {
+		$decoded = rawurldecode( $path );
+		$path    = 1 === preg_match( '//u', $decoded ) ? $decoded : $path;
+		if ( 1 === preg_match( '/[\x00-\x1F\x7F]/', $path ) || 1 !== preg_match( '/^.{1,255}/us', $path, $match ) ) {
+			return null;
+		}
+		return $match[0];
 	}
 
 	/**

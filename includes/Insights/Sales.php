@@ -55,8 +55,9 @@ class Sales {
 	 * @param string $interval day|week|month.
 	 * @param int    $limit    Size of top product / category lists.
 	 * @param string $source   auto|lookup|orders.
+	 * @param bool   $order_attribution Whether the owner allows orders to be linked to landing pages.
 	 */
-	public static function report( string $after, string $before, string $interval, int $limit, string $source = 'auto' ): array {
+	public static function report( string $after, string $before, string $interval, int $limit, string $source = 'auto', bool $order_attribution = false ): array {
 		if ( 'auto' === $source ) {
 			$source = self::lookup_tables_usable( $after, $before ) ? 'lookup' : 'orders';
 		} elseif ( 'lookup' === $source && ! self::lookup_tables_exist() ) {
@@ -88,7 +89,7 @@ class Sales {
 			'intervals'      => $intervals,
 			'top_products'   => self::top_products( $data['products'], $limit ),
 			'top_categories' => self::top_categories( $data['products'], $limit ),
-			'attribution'    => self::attribution( $data['order_net'], $limit ),
+			'attribution'    => self::attribution( $order_attribution ? $data['order_net'] : array(), $limit ),
 		);
 	}
 

@@ -1,7 +1,8 @@
 name: CI
 
-# PHP lint and unit tests (8.1, 8.3), admin build, secret scan, and the WordPress + WooCommerce
-# end-to-end run when the commit has tests/e2e/run.sh. Public repo, so GitHub runners are free.
+# PHP lint and unit tests (8.1, 8.3), the release package, WordPress.org's Plugin Check on that
+# package, end-to-end runs that install it (with WooCommerce; upgrade from the released version on
+# the newest and the oldest supported WordPress), and a secret scan. Public repo, so runners are free.
 on:
   push:
     branches: [master]
@@ -37,50 +38,93 @@ jobs:
           else echo "no tests/unit/HitTest.php at this commit; syntax check only"; fi
 
   build:
-    name: Admin build
+    name: Admin build + release package
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.3"
+          tools: composer
+          coverage: none
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npm run build
+      - name: Build the package with build.fish
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq fish rsync zip > /dev/null
+          fish build.fish
+          mkdir package && mv ../nitrospark.zip package/
+          unzip -l package/nitrospark.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nitrospark-package
+          path: package/nitrospark.zip
+
+  plugin-check:
+    name: WordPress.org Plugin Check
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: nitrospark-package
+          path: package
+      - run: unzip -q package/nitrospark.zip
+      - uses: wordpress/plugin-check-action@v1
+        with:
+          build-dir: ./nitrospark
+          slug: nitrospark
 
   e2e:
-    name: End-to-end (WordPress + WooCommerce in docker)
+    name: End-to-end (${{ matrix.name }})
+    needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { id: woocommerce, name: "WordPress + WooCommerce in docker", run: tests/e2e/run.sh, wp: php8.3-apache }
+          - { id: upgrade, name: "upgrade, newest WordPress", run: tests/e2e/upgrade.py, wp: php8.3-apache }
+          - { id: upgrade-oldest, name: "upgrade, WordPress 6.6 + PHP 8.1", run: tests/e2e/upgrade.py, wp: 6.6-php8.1-apache }
+    env:
+      WP_TAG: ${{ matrix.wp }}
+      NS_ZIP: ${{ github.workspace }}/package/nitrospark.zip
+      PLAYWRIGHT_DIR: ${{ github.workspace }}/../playwright
     steps:
       - uses: actions/checkout@v4
-      - name: Has an e2e suite?
-        id: has
-        run: |
-          if [ -x tests/e2e/run.sh ]; then echo "run=true" >> "$GITHUB_OUTPUT"
-          else echo "run=false" >> "$GITHUB_OUTPUT"; echo "no tests/e2e/run.sh at this commit; skipping"; fi
-      - uses: shivammathur/setup-php@v2
-        if: steps.has.outputs.run == 'true'
-        with:
-          php-version: "8.3"
-          tools: composer
-          coverage: none
-      - if: steps.has.outputs.run == 'true'
-        run: composer install --no-dev --optimize-autoloader --no-interaction
       - uses: actions/setup-node@v4
-        if: steps.has.outputs.run == 'true'
         with:
           node-version: 22
-          cache: npm
-      - if: steps.has.outputs.run == 'true'
-        run: npm ci && npm run build
+      - uses: actions/download-artifact@v4
+        with:
+          name: nitrospark-package
+          path: package
+      - name: Browser
+        run: |
+          chmod 644 "$NS_ZIP"
+          mkdir -p "$PLAYWRIGHT_DIR" && cd "$PLAYWRIGHT_DIR" && npm init -y > /dev/null
+          npm install --no-fund --no-audit playwright@1.66.1 && npx playwright install --with-deps chromium
       - name: Run e2e
-        if: steps.has.outputs.run == 'true'
-        run: tests/e2e/run.sh
+        run: ${{ matrix.run }}
       - name: Summary
-        if: always() && steps.has.outputs.run == 'true'
-        run: cat tests/e2e/out/summary.json || true
+        if: always()
+        run: cat tests/e2e/out/summary.json tests/e2e/out/upgrade.json 2>/dev/null || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: e2e-${{ matrix.id }}
+          # Not the whole folder: it also holds the throwaway test key.
+          path: |
+            tests/e2e/out/summary.json
+            tests/e2e/out/upgrade.json
+            tests/e2e/out/traffic*.json
+            tests/e2e/out/screens*/
 
   secrets:
     name: Secret scan
