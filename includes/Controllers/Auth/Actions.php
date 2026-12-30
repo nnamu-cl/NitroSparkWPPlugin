@@ -3,19 +3,26 @@
 namespace NitroSpark\Controllers\Auth;
 
 use NitroSpark\Core\ServiceUser;
+use NitroSpark\Insights\Schema;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
 /**
- * Handles the NitroSpark authentication callback.
+ * Stores the site key NitroSpark issued, which connects the site.
  *
- * NitroSpark's server POSTs here after a site administrator connects the
- * site from the WordPress admin. The request is server-to-server, so cookie
+ *   POST callback       ends the connect flow that starts in the WordPress admin
+ *   POST admin/connect  an administrator connects the site directly
+ *
+ * callback: NitroSpark's server POSTs here after a site administrator connects
+ * the site from the WordPress admin. The request is server-to-server, so cookie
  * and nonce authentication do not apply. Instead, the route's permission
  * callback requires a single-use, short-lived state token that is only
  * created when an administrator opens the NitroSpark admin page.
+ *
+ * admin/connect: the route requires manage_options, from a signed-in
+ * administrator or an administrator's application password.
  */
 class Actions {
 
@@ -81,10 +88,8 @@ class Actions {
 	 * Receives the auth_key from NitroSpark and saves it to WP options.
 	 *
 	 * Expected POST body (JSON):
-	 * {
-	 *   "auth_key": "...",   — the key NitroSpark issued for this site
-	 *   "state":    "..."    — the token originally sent in the connect URL
-	 * }
+	 *   auth_key  the key NitroSpark issued for this site
+	 *   state     the token originally sent in the connect URL
 	 *
 	 * The state token has already been validated by permission().
 	 *
@@ -98,10 +103,90 @@ class Actions {
 		// Single use: delete the token before doing anything else.
 		delete_transient( $transient_key );
 
-		$auth_key = sanitize_text_field( (string) $request->get_param( 'auth_key' ) );
+		$auth_key = $this->valid_key( $request->get_param( 'auth_key' ) );
+		if ( is_wp_error( $auth_key ) ) {
+			return $auth_key;
+		}
+
+		// The token is used up, so if the lock takes too long, go on without it.
+		$save  = fn() => $this->save( $auth_key, $user_id );
+		$saved = $this->locked( $save ) ?? $save();
+
+		return is_wp_error( $saved ) ? $saved : new \WP_REST_Response( array( 'success' => true ), 200 );
+	}
+
+	/**
+	 * Connects the site for the administrator who sent the request.
+	 *
+	 * Expected POST body:
+	 *   auth_key  the key NitroSpark issued for this site
+	 *   replace   optional, true to replace a different key that is stored
+	 *
+	 * Neither the answer nor an error ever contains a key.
+	 *
+	 * @param \WP_REST_Request $request Current request.
+	 * @return \WP_REST_Response|\WP_Error
+	 */
+	public function connect( \WP_REST_Request $request ) {
+		// Only from the body: a key in the address would end up in server logs.
+		$body     = $request->get_json_params() ?: $request->get_body_params();
+		$auth_key = $this->valid_key( $body['auth_key'] ?? '' );
+		if ( is_wp_error( $auth_key ) ) {
+			return $auth_key;
+		}
+
+		// Anything that is not clearly true does not replace a key.
+		$replace = $body['replace'] ?? false;
+		$replace = rest_is_boolean( $replace ) && rest_sanitize_boolean( $replace );
+
+		$saved = $this->locked(
+			function () use ( $auth_key, $replace ) {
+				$stored = (string) get_option( 'nitrospark_auth_key', '' );
+				if ( '' !== $stored && hash_equals( $stored, $auth_key ) ) {
+					return true;
+				}
+				if ( '' !== $stored && ! $replace ) {
+					return new \WP_Error(
+						'nitrospark_already_connected',
+						__( 'This site is already connected to NitroSpark with a different key.', 'nitrospark' ),
+						array( 'status' => 409 )
+					);
+				}
+				return $this->save( $auth_key, get_current_user_id() );
+			}
+		);
+
+		if ( null === $saved ) {
+			return new \WP_Error(
+				'nitrospark_busy',
+				__( 'The site is being connected by another request. Please try again.', 'nitrospark' ),
+				array( 'status' => 503 )
+			);
+		}
+		if ( is_wp_error( $saved ) ) {
+			return $saved;
+		}
+
+		return new \WP_REST_Response(
+			array(
+				'connected' => true,
+				'version'   => NITROSPARK_VERSION,
+			),
+			200
+		);
+	}
+
+	/**
+	 * Checks an auth_key the way it was sent.
+	 *
+	 * @param mixed $value Value from the request.
+	 * @return string|\WP_Error The key to store.
+	 */
+	private function valid_key( $value ) {
+		$auth_key = is_scalar( $value ) ? sanitize_text_field( (string) $value ) : '';
 
 		if ( '' === $auth_key || strlen( $auth_key ) > self::MAX_KEY_LENGTH ) {
-			$this->log( 'Auth callback rejected: missing or malformed auth_key.' );
+			$this->log( 'Auth key rejected: missing or malformed.' );
 			return new \WP_Error(
 				'nitrospark_invalid_key',
 				__( 'Missing or malformed auth_key.', 'nitrospark' ),
@@ -109,6 +194,36 @@ class Actions {
 			);
 		}
 
+		return $auth_key;
+	}
+
+	/**
+	 * Runs $work while no other request connects the site or creates the
+	 * publisher account (Controllers\NitroSpark\Auth uses the same lock), so
+	 * requests that arrive together leave one account and one key.
+	 *
+	 * @param callable $work Must not return null.
+	 * @return mixed The result of $work, or null when the lock took too long.
+	 */
+	private function locked( callable $work ) {
+		return Schema::locked(
+			'nitrospark_su_',
+			'nitrospark_auth_key',
+			static function () use ( $work ) {
+				wp_cache_delete( ServiceUser::OPTION, 'options' );
+				return $work();
+			}
+		);
+	}
+
+	/**
+	 * Creates the publisher account and stores the key.
+	 *
+	 * @param string $auth_key Key that passed valid_key().
+	 * @param int    $user_id  The administrator who approved the connection.
+	 * @return true|\WP_Error
+	 */
+	private function save( string $auth_key, int $user_id ) {
 		// NitroSpark requests run as a dedicated, least-privilege publisher
 		// account, never as the administrator who approved the connection.
 		$service_user = ServiceUser::ensure();
@@ -127,7 +242,6 @@ class Actions {
 		update_option( 'nitrospark_connected_by', $user_id, false );
 
 		$this->log( 'Auth key saved; connection approved by user ' . $user_id . '.' );
-
-		return new \WP_REST_Response( array( 'success' => true ), 200 );
+		return true;
 	}
 }

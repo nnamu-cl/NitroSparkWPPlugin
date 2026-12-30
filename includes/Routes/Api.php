@@ -28,6 +28,13 @@ Route::prefix(
 			'\NitroSpark\Controllers\Auth\Actions@permission'
 		);
 
+		// Connects the site with { auth_key, replace }. Administrators only.
+		$route->post(
+			'/admin/connect',
+			'\NitroSpark\Controllers\Auth\Actions@connect',
+			'\NitroSpark\Controllers\NitroSpark\InsightsSettings@permission'
+		);
+
 		// The site owner's data choices. Administrators only, never the site key.
 		$route->get(
 			'/admin/insights',

@@ -16,6 +16,7 @@ import subprocess
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -72,8 +73,49 @@ def http(method, url, body=None, headers=None, ua=CHROME, raw=None):
         return status, text, head
 
 
-def with_key(method, path, body=None):
-    return http(method, API + path, body, {"X-NitroSpark-Key": KEY})
+def with_key(method, path, body=None, key=KEY):
+    return http(method, API + path, body, {"X-NitroSpark-Key": key})
+
+
+def key_works(key):
+    return with_key("GET", "/actions/categories?per_page=1", key=key)[0] == 200
+
+
+connect_answers = []
+
+
+def connect(body, headers=None):
+    """Status and answer of admin/connect, or the error code when it refuses."""
+    status, answer, _ = http("POST", API + "/admin/connect", body, headers)
+    connect_answers.append(json.dumps(answer))
+    return status, answer if status == 200 else answer.get("code") if isinstance(answer, dict) else "not JSON"
+
+
+def new_key():
+    return "e2e-" + secrets.token_hex(24)
+
+
+def connection():
+    """Fingerprint of everything the plugin stores, so 'nothing changed' can be checked without showing a key."""
+    return php("md5(serialize($wpdb->get_results(\"SELECT option_name, option_value, autoload FROM $wpdb->options "
+               "WHERE option_name LIKE 'nitrospark%' ORDER BY option_name\", ARRAY_A)))")
+
+
+def callback(key):
+    """The connect flow that starts in wp-admin."""
+    state = secrets.token_hex(16)
+    wp("eval", f"set_transient('nitrospark_connect_state_{state}', 1, 600);")
+    return http("POST", API + "/callback", {"auth_key": key, "state": state})[0]
+
+
+def signed_in_admin():
+    """Cookie and REST nonce of an administrator signed in to wp-admin."""
+    browser = urllib.request.build_opener(urllib.request.HTTPCookieProcessor())
+    form = urllib.parse.urlencode({"log": "admin", "pwd": PASSWORD}).encode()
+    browser.open(SITE + "/wp-login.php", form, timeout=60).read()
+    nonce = browser.open(SITE + "/wp-admin/admin-ajax.php?action=rest-nonce", timeout=60).read().decode()
+    jar = next(h.cookiejar for h in browser.handlers if hasattr(h, "cookiejar"))
+    return "; ".join(f"{c.name}={c.value}" for c in jar), nonce
 
 
 def basic(user, app_password):
@@ -133,8 +175,8 @@ def stored_by(action):
     return len(rows()) - before, result
 
 
-def publish(title):
-    status, body, _ = with_key("POST", "/actions/posts", {"title": title, "content": "<p>Text.</p>", "status": "publish"})
+def publish(title, key=KEY):
+    status, body, _ = with_key("POST", "/actions/posts", {"title": title, "content": "<p>Text.</p>", "status": "publish"}, key)
     return status, body if isinstance(body, dict) else {}
 
 
@@ -160,6 +202,73 @@ def start():
     wp("user", "create", "editor", "editor@example.test", "--role=editor", f"--user_pass={PASSWORD}")
 
 
+def connect_checks(admin, editor, url):
+    """admin/connect on a fresh, unconnected site. Leaves it connected with every choice off."""
+    print("\n== Connecting without wp-admin")
+    connected = (200, {"connected": True, "version": VERSION})
+    taken = (409, "nitrospark_already_connected")
+    before = connection()
+    key = new_key()
+    check("signed out: refused", connect({"auth_key": key})[0], 401)
+    check("editor: refused", connect({"auth_key": key}, editor)[0], 403)
+    for name, bad in {"missing": {}, "empty": {"auth_key": ""}, "blank": {"auth_key": "  "}, "a list": {"auth_key": [key]},
+                      "513 characters": {"auth_key": "k" * 513}}.items():
+        check(f"key {name}: refused", connect(bad, admin), (400, "nitrospark_invalid_key"))
+    status, answer, _ = http("POST", f"{API}/admin/connect?auth_key={key}", {"replace": True}, admin)
+    check("key in the address: refused", (status, answer.get("code")), (400, "nitrospark_invalid_key"))
+    check("refused calls store nothing", (connection(), publishers()), (before, []))
+
+    keys = [new_key() for _ in range(AT_ONCE)]
+    with concurrent.futures.ThreadPoolExecutor(AT_ONCE) as pool:
+        answers = list(pool.map(lambda k: connect({"auth_key": k}, admin), keys))
+    check(f"{AT_ONCE} different keys at once: one connects, the others get 409", (answers.count(connected), answers.count(taken)), (1, AT_ONCE - 1))
+    check("only the key that was accepted works", [key_works(k) for k in keys], [a == connected for a in answers])
+    account = publishers()
+    check("one publisher account", len(account), 1)
+    wp("option", "delete", "nitrospark_auth_key")
+    wp("user", "delete", str(account[0]), "--yes")
+    check(f"{AT_ONCE} calls at once with the same key all work", at_once(lambda: connect({"auth_key": key}, admin)), [connected] * AT_ONCE)
+    account = publishers()
+    check("one publisher account, and the key works", (len(account), key_works(key)), (1, True))
+    status, article = publish("Published after connecting", key)
+    check("publishing works with the new key", (status in (200, 201), http("GET", article.get("link", SITE + "/missing"))[0]), (True, 200))
+    check("key is not loaded on every page, administrator noted",
+          php("[$wpdb->get_var(\"SELECT autoload FROM $wpdb->options WHERE option_name = 'nitrospark_auth_key'\"), (int) get_option('nitrospark_connected_by')]"), ["off", 1])
+
+    stored = connection()
+    other = new_key()
+    by_key = {"X-NitroSpark-Key": key}
+    check("site key alone: refused, also with replace", [connect({"auth_key": other, "replace": r}, by_key)[0] for r in (False, True)], [401, 401])
+    check("same key again: fine", connect({"auth_key": key}, admin), connected)
+    check("a different key: 409", connect({"auth_key": other}, admin), taken)
+    check("replace false or unclear: 409", [connect({"auth_key": other, "replace": r}, admin) for r in (False, "maybe", 2)], [taken] * 3)
+    check("nothing changed, the old key still works, the other does not", (connection() == stored, key_works(key), key_works(other)), (True, True, False))
+    check("replace: accepted", connect({"auth_key": other, "replace": True}, admin), connected)
+    check("the new key works, the old one stopped", (key_works(other), key_works(key)), (True, False))
+    check("same publisher account", publishers(), account)
+
+    cookie, nonce = signed_in_admin()
+    longest = "k" * 512
+    body = {"auth_key": longest, "replace": True}
+    check("signed-in administrator without a nonce: refused", connect(body, {"Cookie": cookie})[0], 401)
+    check("signed-in administrator with a nonce, 512 characters: accepted", connect(body, {"Cookie": cookie, "X-WP-Nonce": nonce}), connected)
+    check("the 512 character key works", key_works(longest))
+    check("connecting from wp-admin still replaces the key", (callback(key), key_works(key), key_works(longest)), (200, True, False))
+
+    check("every choice is still off", choices(headers=admin), (200, OFF))
+    check("no tables, no daily job, no script", (tables(), cron_events(), visit(url)["script"]), ([], 0, 0))
+    settings = API + "/admin/insights/settings"
+    http("POST", settings, {"page_views": True, "sales": True, "order_attribution": True}, admin)
+    check("replacing the key keeps choices that are on", (
+        connect({"auth_key": other, "replace": True}, admin),
+        [http("GET", settings, headers=admin)[1].get(c) for c in ("page_views", "sales", "order_attribution")]), (connected, [True] * 3))
+    http("POST", settings, {"page_views": False, "sales": False, "order_attribution": False}, admin)
+    used = [key, other, longest, *keys]
+    check("no answer contained a key", [a for a in connect_answers if any(k in a for k in used)], [])
+    log = compose("exec", "-T", "cli", "sh", "-c", "cat wp-content/debug.log 2>/dev/null || true", capture_output=True).stdout
+    check("no key in the log", any(k in log for k in used), False)
+
+
 def main():
     start()
     admin = basic("admin", wp("user", "application-password", "create", "admin", "e2e", "--porcelain"))
@@ -168,9 +277,7 @@ def main():
     print("\n== The released version, connected and publishing")
     wp("plugin", "install", "nitrospark", f"--version={RELEASED}", "--activate")
     check("released version installed from WordPress.org", wp("plugin", "get", "nitrospark", "--field=version"), RELEASED)
-    state = secrets.token_hex(16)
-    wp("eval", f"set_transient('nitrospark_connect_state_{state}', 1, 600);")
-    check("connected through the real callback", http("POST", API + "/callback", {"auth_key": KEY, "state": state})[0], 200)
+    check("connected through the real callback", callback(KEY), 200)
     status, first = publish("Published before the update")
     check("publishing works before the update", status in (200, 201) and first.get("id", 0) > 0)
     users_before, publisher = php("(int) count_users()['total_users']"), publishers()
@@ -351,6 +458,9 @@ def main():
     fresh = {**OFF, "connected": False}
     check("everything off, not connected", choices(headers=admin), (200, fresh))
     check("no tables, no daily job", (tables(), cron_events()), ([], 0))
+    connect_checks(admin, editor, url)
+    wp("option", "delete", "nitrospark_auth_key")
+    check("without a key the site is not connected", choices(headers=admin), (200, fresh))
     check("choice can be made before connecting", choices("POST", on, admin), (200, {**fresh, "page_views": True}))
     check("but nothing is counted until connected", (visit(url)["script"], beacon(url, post_id), len(rows())), (0, 204, 0))
     check("no PHP or database errors logged", debug_log(), [])

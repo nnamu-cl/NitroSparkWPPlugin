@@ -14,7 +14,7 @@ Rank higher in Google and AI search on autopilot. NitroSpark AI writes SEO conte
 
 **Do the work of a content agency without hiring one.** NitroSpark AI researches topics for your niche, writes SEO-optimised articles with images, links them into the rest of your site and publishes them to WordPress on the schedule you choose. Set it up once and your site keeps growing while you get on with running your business.
 
-This plugin is the bridge between your WordPress or WooCommerce site and your [NitroSpark AI](https://nitrospark.ai/) account. Install it, click **Connect**, and NitroSpark can publish straight to your site with no copy-pasting, no logins and no extra steps.
+This plugin is the bridge between your WordPress or WooCommerce site and your [NitroSpark AI](https://nitrospark.ai/) account. Install it, click **Connect**, and NitroSpark can publish straight to your site with no copy-pasting.
 
 = How it works =
 
@@ -45,7 +45,7 @@ See [plans and pricing](https://nitrospark.ai/pricing/).
 
 = Built to be safe =
 
-NitroSpark never gets admin access to your site. Connecting creates a dedicated "NitroSpark" user with a limited **NitroSpark Publisher** role that can only write posts and upload media. It cannot touch plugins, themes, users or settings, and it cannot log in. Your WordPress password is never shared, and you can disconnect at any time.
+Connecting creates a dedicated "NitroSpark" user with a limited **NitroSpark Publisher** role that can only write posts and upload media. It cannot touch plugins, themes, users or settings, and it cannot log in. The plugin never shares your WordPress password, and you can disconnect at any time.
 
 = Requirements =
 
@@ -57,9 +57,10 @@ NitroSpark never gets admin access to your site. Connecting creates a dedicated 
 
 This plugin connects to the NitroSpark AI platform, a third-party service operated by NitroSpark. The platform is required for every feature: content generation, scheduling and AI processing happen on NitroSpark's servers, not on your site.
 
-Nothing is sent to NitroSpark until a site administrator clicks **Connect** on the NitroSpark admin page.
+The plugin sends nothing to NitroSpark until a site administrator connects the site.
 
 * **When you click Connect:** your browser is sent to the NitroSpark app (`app.nitrospark.ai/wordpress-connect`) with your site URL, site name, the plugin's callback URL and a one-time state token. After you approve the connection, NitroSpark sends a site-specific secret key back to your site, which the plugin stores.
+* **When you connect from the NitroSpark app instead:** NitroSpark sends that key to your site, signed in with an administrator's application password you gave it. You can revoke that password in your WordPress profile.
 * **When the NitroSpark admin page loads (once connected):** the page requests your NitroSpark account details and content library from the NitroSpark app (`app.nitrospark.ai`), authenticated with the stored key.
 * **While connected:** the NitroSpark platform calls this plugin's REST endpoints (authenticated with the stored key) to read, publish and update posts, upload media to your library, read categories and pages, and, if WooCommerce is active, read your products and product categories.
 
@@ -116,15 +117,15 @@ Yes. Published content is compatible with Elementor themes and layouts.
 
 = Where is the content generated? =
 
-On NitroSpark's servers. The plugin receives the finished content and publishes it to your site, so it adds no AI processing load to your hosting.
+On NitroSpark's servers, so it adds no AI processing load to your hosting.
 
 = Is my site safe? What can NitroSpark access? =
 
-NitroSpark never acts as an administrator. Every request runs as a dedicated "NitroSpark" user with a custom NitroSpark Publisher role. That role can create, edit and publish posts and upload media, with read-only access to WooCommerce products and product categories, which WooCommerce's API requires. It cannot manage plugins, themes, users or settings, cannot post unfiltered HTML, and cannot sign in or use application passwords. Requests are authenticated with a site-specific secret key, and your WordPress username and password are never sent to NitroSpark.
+Every request made with your site's secret NitroSpark key runs as a dedicated "NitroSpark" user, never as an administrator. Its role can create, edit and publish posts and upload media, with read-only access to WooCommerce products and categories. It cannot manage plugins, themes, users or settings, cannot post unfiltered HTML, and cannot sign in or use application passwords. The plugin never sends your WordPress username or password to NitroSpark. Only if you give the NitroSpark app an administrator's application password can it act as that administrator, until you revoke it.
 
 = How do I turn article view counting or sales totals on or off? =
 
-Open the NitroSpark menu in your WordPress dashboard and use the switches under **What NitroSpark can read**. They are off until you turn them on. If you use a page cache, clear it once after turning view counting on, because pages cached earlier do not have the script yet.
+Open the NitroSpark menu in your WordPress dashboard and use the switches under **What NitroSpark can read**. If you use a page cache, clear it once after turning view counting on.
 
 = How do I disconnect? =
 
@@ -146,7 +147,7 @@ Post in the [support forum](https://wordpress.org/support/plugin/nitrospark/), c
 * New: optional article view counting, without cookies. Off until an administrator turns it on.
 * New: optional WooCommerce sales totals for NitroSpark. Off until an administrator turns it on. No customer details leave your site.
 * New: optional link between orders and the article that brought the buyer. Off until an administrator turns it on.
-* New: administrators can read and change these choices over the REST API with an application password.
+* New: administrators can connect the site and change these choices over the REST API with an application password.
 * New: declares compatibility with WooCommerce High-Performance Order Storage (HPOS).
 
 = 1.0.3 =

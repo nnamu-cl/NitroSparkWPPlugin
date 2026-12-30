@@ -78,6 +78,10 @@ Only aggregates leave the site. The endpoint never returns customer names, email
 
 Reading views per article: use `top.post`. Each row has `post_id`, `url`, `path`, `title`, `is_nitrospark` and `pageviews`. Match on `post_id`; `path` is written like the values in `top.page`. `limit` is at most 100; ask for `page=2` and so on until `paging.posts_total` articles are read. An article that is not listed had no counted views in the range. Results are cached for 10 minutes. A page cache does not stop counting, because the browser sends the beacon, but pages cached before counting was turned on lack the script until the cache is cleared.
 
+### Connecting without wp-admin
+
+`POST /wp-json/nitrospark/v1/admin/connect`, `manage_options` only (application password, or cookie and REST nonce). The site key is not accepted. Body: `auth_key` (string, at most 512 characters) and optionally `replace` (bool). Creates the publisher account, stores the key and answers `connected` and `version`, never a key. The same key again changes nothing. A different stored key gives 409 `nitrospark_already_connected` unless `replace` is true. The owner's choices below are not touched.
+
 ### The owner's choices
 
 `GET|POST /wp-json/nitrospark/v1/admin/insights`, `manage_options` only (application password, or cookie and REST nonce). The site key is not accepted. Fields: `page_views` (bool), `sales` (bool), `connected` (bool, read only), `version` (string, read only). POST takes any subset of the two choices, refuses values that are not true or false with 400, and returns the same fields.

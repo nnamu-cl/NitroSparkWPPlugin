@@ -21,9 +21,10 @@ if ( ! defined( 'ABSPATH' ) ) {
  */
 class InsightsSettings {
 
+	/** Also guards admin/connect. */
 	public function permission() {
 		if ( ! current_user_can( 'manage_options' ) ) {
-			return new \WP_Error( 'nitrospark_forbidden', __( 'Only administrators can change what NitroSpark may read.', 'nitrospark' ), array( 'status' => rest_authorization_required_code() ) );
+			return new \WP_Error( 'nitrospark_forbidden', __( 'Only administrators can view or change the NitroSpark settings.', 'nitrospark' ), array( 'status' => rest_authorization_required_code() ) );
 		}
 		return true;
 	}
