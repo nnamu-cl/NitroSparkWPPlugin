@@ -1,0 +1,92 @@
+name: CI
+
+# PHP lint and unit tests (8.1, 8.3), admin build, secret scan, and the WordPress + WooCommerce
+# end-to-end run when the commit has tests/e2e/run.sh. Public repo, so GitHub runners are free.
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  php:
+    name: PHP lint + unit tests (${{ matrix.php }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      matrix:
+        php: ["8.1", "8.3"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          coverage: none
+      - name: Syntax check
+        run: find . -name '*.php' -not -path './vendor/*' -not -path './node_modules/*' -print0 | xargs -0 -n1 php -l > /dev/null
+      - name: Unit tests
+        run: |
+          if [ -f tests/unit/HitTest.php ]; then php tests/unit/HitTest.php
+          else echo "no tests/unit/HitTest.php at this commit; syntax check only"; fi
+
+  build:
+    name: Admin build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+
+  e2e:
+    name: End-to-end (WordPress + WooCommerce in docker)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Has an e2e suite?
+        id: has
+        run: |
+          if [ -x tests/e2e/run.sh ]; then echo "run=true" >> "$GITHUB_OUTPUT"
+          else echo "run=false" >> "$GITHUB_OUTPUT"; echo "no tests/e2e/run.sh at this commit; skipping"; fi
+      - uses: shivammathur/setup-php@v2
+        if: steps.has.outputs.run == 'true'
+        with:
+          php-version: "8.3"
+          tools: composer
+          coverage: none
+      - if: steps.has.outputs.run == 'true'
+        run: composer install --no-dev --optimize-autoloader --no-interaction
+      - uses: actions/setup-node@v4
+        if: steps.has.outputs.run == 'true'
+        with:
+          node-version: 22
+          cache: npm
+      - if: steps.has.outputs.run == 'true'
+        run: npm ci && npm run build
+      - name: Run e2e
+        if: steps.has.outputs.run == 'true'
+        run: tests/e2e/run.sh
+      - name: Summary
+        if: always() && steps.has.outputs.run == 'true'
+        run: cat tests/e2e/out/summary.json || true
+
+  secrets:
+    name: Secret scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: gitleaks (tracked files)
+        run: docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:v8.28.0 dir /repo --redact --no-banner
