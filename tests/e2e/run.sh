@@ -33,6 +33,8 @@ wp plugin install woocommerce --activate
 # WooCommerce answers the first wp-admin request after its own activation with a
 # redirect to its setup page, which silently ends the first wp plugin command.
 wp plugin list > /dev/null || true
+# Only log what happens from here on: WooCommerce logs errors of its own while it installs.
+$DC exec -T cli sh -c ': > wp-content/debug.log'
 wp plugin install /package/nitrospark.zip --activate
 wp plugin is-active nitrospark
 wp option update woocommerce_cheque_settings '{"enabled":"yes","title":"Cheque"}' --format=json
