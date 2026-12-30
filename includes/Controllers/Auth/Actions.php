@@ -4,6 +4,7 @@ namespace NitroSpark\Controllers\Auth;
 
 use NitroSpark\Core\ServiceUser;
 use NitroSpark\Insights\Schema;
+use NitroSpark\Insights\Settings;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
@@ -90,6 +91,8 @@ class Actions {
 	 * Expected POST body (JSON):
 	 *   auth_key  the key NitroSpark issued for this site
 	 *   state     the token originally sent in the connect URL
+	 *   page_views, sales  optional, what the administrator allowed on the
+	 *             approval screen (true or false)
 	 *
 	 * The state token has already been validated by permission().
 	 *
@@ -112,7 +115,28 @@ class Actions {
 		$save  = fn() => $this->save( $auth_key, $user_id );
 		$saved = $this->locked( $save ) ?? $save();
 
-		return is_wp_error( $saved ) ? $saved : new \WP_REST_Response( array( 'success' => true ), 200 );
+		if ( is_wp_error( $saved ) ) {
+			return $saved;
+		}
+
+		// The site is connected from here on. A choice that cannot be saved stays
+		// as it was, and can be changed on the NitroSpark admin page.
+		$body    = $request->get_json_params() ?: $request->get_body_params();
+		$choices = array_intersect_key( is_array( $body ) ? $body : array(), array_flip( array( 'page_views', 'sales' ) ) );
+		$applied = Settings::update( $choices );
+		if ( is_wp_error( $applied ) ) {
+			$this->log( 'Connected, but the data choices were not saved: ' . $applied->get_error_message() );
+			$applied = Settings::get();
+		}
+
+		return new \WP_REST_Response(
+			array(
+				'success'    => true,
+				'page_views' => $applied['page_views'],
+				'sales'      => $applied['sales'],
+			),
+			200
+		);
 	}
 
 	/**

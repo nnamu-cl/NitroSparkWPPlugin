@@ -4,7 +4,7 @@ import { Switch } from '@/components/ui/switch';
 import { fetchInsightsSettings, saveInsightsSettings } from '@/lib/api';
 
 /**
- * What the site owner lets NitroSpark read. Everything is off by default.
+ * What the site owner lets NitroSpark read, as approved when connecting.
  * Saved through this site's own REST API with the administrator's nonce.
  */
 
@@ -50,8 +50,7 @@ export default function InsightsSettings() {
 			<CardHeader>
 				<CardTitle>What NitroSpark can read</CardTitle>
 				<CardDescription>
-					Everything here is off until you turn it on. NitroSpark only gets totals, never details of a
-					visitor or a customer.
+					NitroSpark only gets totals, never details of a visitor or a customer.
 				</CardDescription>
 			</CardHeader>
 			<CardContent>

@@ -32,7 +32,7 @@ export default function ConnectPage() {
 						Connecting creates a dedicated &ldquo;NitroSpark&rdquo; user on this site.
 						NitroSpark publishes through that user, which can only create and edit
 						posts and upload media. It has no access to plugins, themes, users or
-						settings, and it cannot sign in.
+						settings, and it cannot sign in. You can review everything before you approve.
 					</p>
 					<Button className="w-full" onClick={ handleConnect }>
 						Connect NitroSpark account

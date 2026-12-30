@@ -14,8 +14,10 @@ if ( ! defined( 'ABSPATH' ) ) {
 /**
  * The site owner's data choices, stored in one option.
  *
- * Every choice is OFF until an administrator turns it on, on a new install
- * and after an update alike: a missing option means everything is off.
+ * Nothing is read until an administrator allows it: a missing option means
+ * everything is off, after installing and after an update alike. page_views and
+ * sales are part of what the administrator approves when connecting the site,
+ * where both are on unless they are switched off (see connect_choices()).
  *
  *   page_views         count article views on this site and let NitroSpark read the totals
  *   sales              let NitroSpark read WooCommerce sales totals
@@ -44,6 +46,24 @@ class Settings {
 		}
 		$settings['retention_days'] = self::clamp_retention( $stored['retention_days'] ?? self::DEFAULT_RETENTION_DAYS );
 		return $settings;
+	}
+
+	/**
+	 * The choices offered on the approval screen, and how each one starts: on,
+	 * or the way the administrator left it if the settings were saved before.
+	 * Sales are only offered when there is a shop.
+	 *
+	 * @return array<string,bool>
+	 */
+	public static function connect_choices(): array {
+		$decided = is_array( get_option( self::OPTION, null ) );
+		$current = self::get();
+
+		$choices = array( 'page_views' => $decided ? $current['page_views'] : true );
+		if ( Sales::woocommerce_active() ) {
+			$choices['sales'] = $decided ? $current['sales'] : true;
+		}
+		return $choices;
 	}
 
 	/**
