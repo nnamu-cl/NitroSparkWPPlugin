@@ -324,8 +324,19 @@ def main():
     status, traffic, _ = with_key("GET", "/insights/traffic")
     check("stored views can no longer be read", (status, traffic["tracking_enabled"], traffic["top"]["post"]), (200, False, []))
 
-    print("\n== Uninstall")
+    print("\n== Going back to the released version, and forward again")
     choices("POST", {"page_views": True, "sales": True}, admin)
+    wp("plugin", "install", "nitrospark", f"--version={RELEASED}", "--force")
+    time.sleep(3)
+    status, third = publish("Published after going back")
+    check("released version works again, no reconnect needed",
+          (wp("plugin", "get", "nitrospark", "--field=version"), status in (200, 201), publishers()), (RELEASED, True, publisher))
+    check("and counts nothing", (visit(third["link"])["script"], http("GET", API + "/insights/traffic", headers={"X-NitroSpark-Key": KEY})[0]), (0, 404))
+    wp("plugin", "install", "/package/nitrospark.zip", "--force")
+    time.sleep(3)
+    check("forward again: connected, the owner's choices kept", choices(headers=admin), (200, {**OFF, "page_views": True, "sales": True}))
+
+    print("\n== Uninstall")
     wp("plugin", "deactivate", "nitrospark")
     check("daily job stopped on deactivation", cron_events(), 0)
     wp("plugin", "uninstall", "nitrospark")
