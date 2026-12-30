@@ -499,7 +499,9 @@ def main():
     check("choice can be made before connecting", choices("POST", on, admin), (200, {**fresh, "page_views": True}))
     check("but nothing is counted until connected", (visit(url)["script"], beacon(url, post_id), len(rows())), (0, 204, 0))
     approval_checks(admin, url)
-    check("no PHP or database errors logged", debug_log(), [])
+    # approval_checks sends one unclear answer on purpose; nothing else may be in the log.
+    check("no PHP or database errors logged, only the refused answer", [line.split("[NitroSpark] ")[-1] for line in debug_log()],
+          ["Connected, but the data choices were not saved: page_views must be true or false."])
 
 
 OUT.mkdir(exist_ok=True)
