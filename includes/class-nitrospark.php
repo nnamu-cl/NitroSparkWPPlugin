@@ -50,6 +50,16 @@ final class NitroSpark {
 		// Guards for the restricted NitroSpark publisher account.
 		NitroSpark\Core\ServiceUser::register_hooks();
 
+		// Insights (off until an administrator turns it on): table upgrades,
+		// the article view counter and its daily job.
+		add_action( 'plugins_loaded', [ NitroSpark\Insights\Schema::class, 'maybe_upgrade' ] );
+		NitroSpark\Insights\Tracker::register_hooks();
+		NitroSpark\Insights\Traffic::register_hooks();
+
+		// Order data is read with wc_get_orders() and the Analytics lookup
+		// tables, both of which work with HPOS.
+		add_action( 'before_woocommerce_init', [ $this, 'declare_woocommerce_compatibility' ] );
+
 		// Boot REST API.
 		$api = new NitroSpark\Core\Api();
 		$api->init();
@@ -68,7 +78,14 @@ final class NitroSpark {
 	}
 
 	public function deactivate(): void {
+		NitroSpark\Insights\Traffic::unschedule();
 		flush_rewrite_rules();
+	}
+
+	public function declare_woocommerce_compatibility(): void {
+		if ( class_exists( \Automattic\WooCommerce\Utilities\FeaturesUtil::class ) ) {
+			\Automattic\WooCommerce\Utilities\FeaturesUtil::declare_compatibility( 'custom_order_tables', NITROSPARK_PLUGIN_FILE, true );
+		}
 	}
 
 }

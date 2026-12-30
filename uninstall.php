@@ -40,3 +40,27 @@ delete_option( 'nitrospark_auth_user_id' );
 delete_option( 'nitrospark_connected_by' );
 delete_option( 'nitrospark_service_user_id' );
 delete_option( 'nitrospark_debug_log' );
+
+// NitroSpark Insights: choices, daily salt, tables, short-lived cached values and the daily job.
+$nitrospark_remove_insights = static function (): void {
+	global $wpdb;
+	delete_option( 'nitrospark_insights_settings' );
+	delete_option( 'nitrospark_insights_salt' );
+	delete_option( 'nitrospark_insights_db_version' );
+	wp_clear_scheduled_hook( 'nitrospark_insights_daily' );
+	foreach ( array( 'nitrospark_events', 'nitrospark_daily', 'nitrospark_order_attr' ) as $table ) {
+		$wpdb->query( "DROP TABLE IF EXISTS {$wpdb->prefix}{$table}" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+	}
+	foreach ( array( '_transient_', '_transient_timeout_' ) as $kind ) {
+		$wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->options} WHERE option_name LIKE %s", $wpdb->esc_like( $kind . 'nitrospark_' ) . '%' ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+	}
+};
+if ( is_multisite() ) {
+	foreach ( get_sites( array( 'fields' => 'ids', 'number' => 0 ) ) as $nitrospark_site_id ) {
+		switch_to_blog( $nitrospark_site_id );
+		$nitrospark_remove_insights();
+		restore_current_blog();
+	}
+} else {
+	$nitrospark_remove_insights();
+}

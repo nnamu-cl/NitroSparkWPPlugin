@@ -1,0 +1,58 @@
+# Throwaway WordPress for the end-to-end tests (run.sh with WooCommerce,
+# upgrade.py without). Test-only credentials, reachable from this machine only.
+name: ns-insights-e2e
+
+x-wp-env: &wp-env
+  WORDPRESS_DB_HOST: db
+  WORDPRESS_DB_USER: wp
+  WORDPRESS_DB_PASSWORD: e2e-wp
+  WORDPRESS_DB_NAME: wp
+  WORDPRESS_DEBUG: "1"
+  WORDPRESS_CONFIG_EXTRA: |
+    define( 'WP_DEBUG_LOG', true );
+    define( 'WP_DEBUG_DISPLAY', false );
+    define( 'WP_ENVIRONMENT_TYPE', 'local' );
+    define( 'DISABLE_WP_CRON', true );
+    define( 'WP_MEMORY_LIMIT', '256M' );
+    define( 'WP_MAX_MEMORY_LIMIT', '512M' );
+
+services:
+  db:
+    image: mariadb:11
+    environment:
+      MARIADB_ROOT_PASSWORD: e2e-root
+      MARIADB_DATABASE: wp
+      MARIADB_USER: wp
+      MARIADB_PASSWORD: e2e-wp
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 3s
+      retries: 40
+    tmpfs: [/var/lib/mysql]
+
+  wordpress:
+    image: wordpress:${WP_TAG:-php8.3-apache}
+    depends_on:
+      db:
+        condition: service_healthy
+    ports: ["127.0.0.1:${WP_PORT:-8089}:80"]
+    environment: *wp-env
+    volumes:
+      - wp:/var/www/html
+
+  # The plugin is installed from the release zip, the way a customer gets it.
+  cli:
+    image: wordpress:cli-php8.3
+    user: "33:33"
+    depends_on: [wordpress]
+    environment:
+      <<: *wp-env
+      WP_CLI_CACHE_DIR: /tmp/wp-cli-cache
+    volumes:
+      - wp:/var/www/html
+      - .:/e2e:ro
+      - ${NS_ZIP:?set NS_ZIP to the release zip}:/package/nitrospark.zip:ro
+    entrypoint: ["sleep", "infinity"]
+
+volumes:
+  wp:

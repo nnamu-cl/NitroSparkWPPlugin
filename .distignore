@@ -25,3 +25,7 @@ composer.lock
 # Docs / misc not needed in the distribution.
 REFERENCE_NITROWPINITIAL.md
 start.sh
+
+# Tests and docs
+tests
+docs

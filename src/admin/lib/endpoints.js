@@ -110,6 +110,21 @@ const WP_PLUGIN = {
 		PRODUCTS:           `${WP_BASE}/actions/wc/products`,
 		PRODUCT_CATEGORIES: `${WP_BASE}/actions/wc/products/categories`,
 	},
+
+	INSIGHTS: {
+		/** GET - feature status (X-NitroSpark-Key) */
+		STATUS:   `${WP_BASE}/insights/status`,
+		/** GET - sales aggregates (X-NitroSpark-Key) */
+		SALES:    `${WP_BASE}/insights/sales`,
+		/** GET - traffic aggregates (X-NitroSpark-Key) */
+		TRAFFIC:  `${WP_BASE}/insights/traffic`,
+		/** POST - anonymous page view beacon (public) */
+		HIT:      `${WP_BASE}/insights/hit`,
+		/** GET / POST - the owner's choices, fixed contract (administrator) */
+		CHOICES:  `${WP_BASE}/admin/insights`,
+		/** GET / POST - same settings plus the extras on this page (administrator) */
+		SETTINGS: `${WP_BASE}/admin/insights/settings`,
+	},
 };
 
 // ---------------------------------------------------------------------------
