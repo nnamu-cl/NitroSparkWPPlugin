@@ -1,6 +1,6 @@
 # NitroSpark Insights: WooCommerce sales data and first-party site analytics
 
-Status: ready for release as plugin 1.1.0, not released. Plugin-connected sites only. Everything is off until an administrator turns it on (section 3, "The owner's choices").
+Status: ready for release as plugin 1.1.0, not released. Plugin-connected sites only. Article views and sales totals are approved when the site is connected (on unless switched off there, since 1.1.1) (section 3, "The owner's choices").
 
 Goal: show NitroSpark users (a) what their WooCommerce store sells and (b) how people reach their site, and connect the two so we can say which NitroSpark articles lead to revenue.
 

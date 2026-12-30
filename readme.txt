@@ -4,7 +4,7 @@ Tags: seo, ai, content, automation, woocommerce
 Requires at least: 6.6
 Tested up to: 7.2
 Requires PHP: 8.1
-Stable tag: 1.1.0
+Stable tag: 1.1.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -30,8 +30,10 @@ This plugin is the bridge between your WordPress or WooCommerce site and your [N
 * **Image delivery:** AI-generated and royalty-free images go straight into your Media Library, ready to use.
 * **WooCommerce product insights:** NitroSpark reads your product catalogue so it can write content that sells what you actually stock.
 * **Elementor friendly:** published content works with Elementor-built themes and layouts.
-* **Article view counting (optional, off by default):** see which articles people actually read. No cookies, and the counts are kept on your own site.
-* **Shop sales totals (optional, off by default):** let NitroSpark read WooCommerce revenue, order counts and top products, without any customer details.
+* **Article view counting:** see which articles people actually read, so NitroSpark can plan more of what works. No cookies, and the counts are kept on your own site.
+* **Shop sales totals:** NitroSpark reads WooCommerce revenue, order counts and top products, without any customer details.
+
+You approve article view counting and shop sales totals together with the rest of the access when you connect. Press **Customize** on that screen to switch either one off, or change it later in the NitroSpark menu.
 
 = Also in your NitroSpark account =
 
@@ -59,14 +61,14 @@ This plugin connects to the NitroSpark AI platform, a third-party service operat
 
 The plugin sends nothing to NitroSpark until a site administrator connects the site.
 
-* **When you click Connect:** your browser is sent to the NitroSpark app (`app.nitrospark.ai/wordpress-connect`) with your site URL, site name, the plugin's callback URL and a one-time state token. After you approve the connection, NitroSpark sends a site-specific secret key back to your site, which the plugin stores.
+* **When you click Connect:** your browser is sent to the NitroSpark app (`app.nitrospark.ai/wordpress-connect`) with your site URL, site name, the plugin's callback URL, a one-time state token and whether article views and shop sales totals start on or off. That screen lists what NitroSpark will be able to do. After you approve it, NitroSpark sends a site-specific secret key and your choices back to your site, which the plugin stores.
 * **When you connect from the NitroSpark app instead:** NitroSpark sends that key to your site, signed in with an administrator's application password you gave it. You can revoke that password in your WordPress profile.
 * **When the NitroSpark admin page loads (once connected):** the page requests your NitroSpark account details and content library from the NitroSpark app (`app.nitrospark.ai`), authenticated with the stored key.
 * **While connected:** the NitroSpark platform calls this plugin's REST endpoints (authenticated with the stored key) to read, publish and update posts, upload media to your library, read categories and pages, and, if WooCommerce is active, read your products and product categories.
 
-= Optional data, off until you turn it on =
+= Article views and sales totals: you approve them when you connect =
 
-The choices below are off after installing and after updating. Only a site administrator can turn them on, on the NitroSpark admin page or over the WordPress REST API with an administrator's application password. NitroSpark's own key cannot, and your site refuses to hand over data for a choice that is off.
+Nothing below is collected or shared until a site administrator approves it. The approval screen names article views and, if you have a shop, sales totals. Both are on there unless you switch them off. Updating the plugin never turns anything on for a site that is already connected. An administrator can change each choice at any time on the NitroSpark admin page or over the WordPress REST API. NitroSpark's own key cannot, and your site refuses to hand over data for a choice that is off.
 
 **1. Count article views.** A small script on your public pages sends one request per page view to **your own site** (`/wp-json/nitrospark/v1/insights/hit`), not to NitroSpark or anyone else.
 
@@ -79,7 +81,7 @@ The choices below are off after installing and after updating. Only a site admin
 
 **2. Share shop sales totals (WooCommerce).** NitroSpark can read revenue, refunds, tax, shipping, order counts, items sold, and top products and categories. Never customer names, emails, addresses, order numbers or order notes.
 
-**3. Link orders to articles.** Needs both choices above. When a visitor orders on the day of their visit, your site stores the order number with the page, referring domain and UTM tags that visit started with. NitroSpark receives only totals per page, referring domain and UTM source.
+**3. Link orders to articles.** Off until you turn it on in the NitroSpark menu. Needs both choices above. When a visitor orders on the day of their visit, your site stores the order number with the page, referring domain and UTM tags that visit started with. NitroSpark receives only totals per page, referring domain and UTM source.
 
 Deleting the plugin deletes all of this data. You are responsible for the privacy rules that apply to your site, so mention view counting in your privacy policy if you use it.
 
@@ -94,7 +96,7 @@ Deleting the plugin removes the stored key and the NitroSpark user; that user's 
 
 1. In your WordPress dashboard go to **Plugins → Add New**, search for **NitroSpark**, then click **Install Now** and **Activate**.
 2. Open the new **NitroSpark** menu and click **Connect NitroSpark account**.
-3. Sign in to NitroSpark (or create an account) and approve the connection.
+3. Sign in to NitroSpark (or create an account), check what it will be able to do and press **Allow and connect**.
 4. That's it. Manage your content, schedule and AutoGrowth settings from your [NitroSpark dashboard](https://nitrospark.ai/).
 
 == Frequently Asked Questions ==
@@ -143,6 +145,10 @@ Post in the [support forum](https://wordpress.org/support/plugin/nitrospark/), c
 
 == Changelog ==
 
+= 1.1.1 =
+* Changed: article view counting and shop sales totals are now part of what you approve when you connect a site, on unless you switch them off there. Sites that are already connected keep their current settings.
+* Changed: the connect request stays valid for 30 minutes instead of 10.
+
 = 1.1.0 =
 * New: optional article view counting, without cookies. Off until an administrator turns it on.
 * New: optional WooCommerce sales totals for NitroSpark. Off until an administrator turns it on. No customer details leave your site.
@@ -164,6 +170,9 @@ Post in the [support forum](https://wordpress.org/support/plugin/nitrospark/), c
 * Initial release.
 
 == Upgrade Notice ==
+
+= 1.1.1 =
+Nothing changes on sites that are already connected. New connections approve article views and shop sales totals along with the rest.
 
 = 1.1.0 =
 Adds optional article view counting and shop sales totals. Both are off after updating and stay off until you turn them on. No need to reconnect.

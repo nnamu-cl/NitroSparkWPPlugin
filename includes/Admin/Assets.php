@@ -4,6 +4,8 @@ declare( strict_types=1 );
 
 namespace NitroSpark\Admin;
 
+use NitroSpark\Insights\Settings;
+
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
@@ -60,10 +62,13 @@ class Assets {
 
 	private function get_connect_url(): string {
 		$state = bin2hex( random_bytes( 16 ) );
-		set_transient( 'nitrospark_connect_state_' . $state, get_current_user_id(), 10 * MINUTE_IN_SECONDS );
+		set_transient( 'nitrospark_connect_state_' . $state, get_current_user_id(), 30 * MINUTE_IN_SECONDS );
+
+		// The approval screen lists these with the rest of the access.
+		$choices = array_map( static fn( bool $on ): string => $on ? '1' : '0', Settings::connect_choices() );
 
 		return add_query_arg(
-			[
+			$choices + [
 				'callback_url' => rawurlencode( rest_url( NITROSPARK_ROUTE_PREFIX . '/callback' ) ),
 				'site_url'     => rawurlencode( get_site_url() ),
 				'site_name'    => rawurlencode( get_bloginfo( 'name' ) ),

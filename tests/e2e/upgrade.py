@@ -101,11 +101,11 @@ def connection():
                "WHERE option_name LIKE 'nitrospark%' ORDER BY option_name\", ARRAY_A)))")
 
 
-def callback(key):
-    """The connect flow that starts in wp-admin."""
+def callback(key, **allowed):
+    """The connect flow that starts in wp-admin, with what was allowed on the approval screen."""
     state = secrets.token_hex(16)
     wp("eval", f"set_transient('nitrospark_connect_state_{state}', 1, 600);")
-    return http("POST", API + "/callback", {"auth_key": key, "state": state})[0]
+    return http("POST", API + "/callback", {"auth_key": key, "state": state, **allowed})[0]
 
 
 def signed_in_admin():
@@ -255,7 +255,7 @@ def connect_checks(admin, editor, url):
     check("the 512 character key works", key_works(longest))
     check("connecting from wp-admin still replaces the key", (callback(key), key_works(key), key_works(longest)), (200, True, False))
 
-    check("every choice is still off", choices(headers=admin), (200, OFF))
+    check("connecting without an answer about the choices leaves them off", choices(headers=admin), (200, OFF))
     check("no tables, no daily job, no script", (tables(), cron_events(), visit(url)["script"]), ([], 0, 0))
     settings = API + "/admin/insights/settings"
     http("POST", settings, {"page_views": True, "sales": True, "order_attribution": True}, admin)
@@ -267,6 +267,41 @@ def connect_checks(admin, editor, url):
     check("no answer contained a key", [a for a in connect_answers if any(k in a for k in used)], [])
     log = compose("exec", "-T", "cli", "sh", "-c", "cat wp-content/debug.log 2>/dev/null || true", capture_output=True).stdout
     check("no key in the log", any(k in log for k in used), False)
+
+
+def offered():
+    """The choices in the address behind the Connect button, read from the real admin page."""
+    cookie, _ = signed_in_admin()
+    page = http("GET", SITE + "/wp-admin/admin.php?page=nitrospark", headers={"Cookie": cookie})[1]
+    found = re.search(r'"connectUrl":("(?:[^"\\]|\\.)*")', page)
+    query = urllib.parse.parse_qs(urllib.parse.urlparse(json.loads(found[1])).query) if found else {}
+    return {c: query[c][0] for c in ("page_views", "sales") if c in query}
+
+
+def approval_checks(admin, url):
+    """Choices approved while connecting. Starts and ends on an unconnected site without saved choices."""
+    print("\n== Approving the choices while connecting")
+
+    def forget():
+        for option in ("nitrospark_auth_key", "nitrospark_insights_settings"):
+            wp("option", "delete", option, fail_ok=True)
+
+    forget()
+    key = new_key()
+    check("never decided: article views start on, no shop so no sales", offered(), {"page_views": "1"})
+    check("opening the connect page turns nothing on", choices(headers=admin), (200, {**OFF, "connected": False}))
+    status = http("POST", API + "/callback", {"auth_key": key, "state": "0" * 32, "page_views": True, "sales": True})[0]
+    check("without a valid token: refused, nothing turned on", (status, choices(headers=admin)), (401, (200, {**OFF, "connected": False})))
+    check("allowed: connected and on", (callback(key, page_views=True, sales=True), key_works(key), choices(headers=admin)),
+          (200, True, (200, {**OFF, "page_views": True, "sales": True})))
+    check("counting works at once", (visit(url)["script"], len(tables()) > 0), (1, True))
+    check("connecting again without an answer keeps them on", (callback(key), choices(headers=admin)), (200, (200, {**OFF, "page_views": True, "sales": True})))
+    check("the site key cannot change them", with_key("POST", "/admin/insights", {"page_views": False}, key)[0], 401)
+    check("switched off while connecting: off", (callback(key, page_views=False, sales=False), choices(headers=admin)), (200, (200, OFF)))
+    check("and the next connect starts from that answer", offered(), {"page_views": "0"})
+    forget()
+    check("unclear answer: connected, nothing turned on", (callback(key, page_views="maybe", sales=True), choices(headers=admin)), (200, (200, OFF)))
+    forget()
 
 
 def main():
@@ -463,6 +498,7 @@ def main():
     check("without a key the site is not connected", choices(headers=admin), (200, fresh))
     check("choice can be made before connecting", choices("POST", on, admin), (200, {**fresh, "page_views": True}))
     check("but nothing is counted until connected", (visit(url)["script"], beacon(url, post_id), len(rows())), (0, 204, 0))
+    approval_checks(admin, url)
     check("no PHP or database errors logged", debug_log(), [])
 
 

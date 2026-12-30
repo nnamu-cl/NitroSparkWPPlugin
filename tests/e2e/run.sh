@@ -37,6 +37,8 @@ wp plugin list > /dev/null || true
 $DC exec -T cli sh -c ': > wp-content/debug.log'
 wp plugin install /package/nitrospark.zip --activate
 wp plugin is-active nitrospark
+# What the Connect button offers on a shop where nothing was decided yet.
+wp eval 'echo wp_json_encode(NitroSpark\Insights\Settings::connect_choices());' > "$OUT/offered.json"
 wp option update woocommerce_cheque_settings '{"enabled":"yes","title":"Cheque"}' --format=json
 wp option update woocommerce_coming_soon no
 wp option update woocommerce_currency USD
