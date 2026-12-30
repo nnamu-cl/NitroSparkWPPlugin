@@ -2,7 +2,7 @@
 Contributors: namusanga
 Tags: seo, ai, content, automation, woocommerce
 Requires at least: 6.6
-Tested up to: 7.1
+Tested up to: 7.2
 Requires PHP: 8.1
 Stable tag: 1.1.0
 License: GPLv2 or later
@@ -147,6 +147,9 @@ Post in the [support forum](https://wordpress.org/support/plugin/nitrospark/), c
 * New: optional privacy-first site analytics, off by default. Cookieless page view, visitor, referrer and campaign counts, with sales linked to the landing page that brought the visitor.
 * New: declares compatibility with WooCommerce High-Performance Order Storage (HPOS).
 
+= 1.0.3 =
+* Fix: sites connected before 1.0.1 no longer need to reconnect. The NitroSpark publisher account is created on the first authenticated request if it is missing.
+
 = 1.0.2 =
 * Tweak: the plugin author now shows as NitroSpark AI, linked to nitrospark.ai, on the Plugins screen.
 
@@ -161,6 +164,9 @@ Post in the [support forum](https://wordpress.org/support/plugin/nitrospark/), c
 
 = 1.1.0 =
 Adds Insights: WooCommerce sales totals for your NitroSpark dashboard and optional, cookieless site analytics (off until you turn it on).
+
+= 1.0.3 =
+Fixes publishing for sites connected before 1.0.1. No need to reconnect.
 
 = 1.0.2 =
 Updates the plugin author name and link. No functional changes.

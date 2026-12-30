@@ -1,13 +1,19 @@
 name: CI
 
+# PHP lint and unit tests (8.1, 8.3), admin build, secret scan, and the WordPress + WooCommerce
+# end-to-end run when the commit has tests/e2e/run.sh. Public repo, so GitHub runners are free.
 on:
   push:
+    branches: [master]
   pull_request:
   workflow_dispatch:
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
+
+permissions:
+  contents: read
 
 jobs:
   php:
@@ -26,7 +32,9 @@ jobs:
       - name: Syntax check
         run: find . -name '*.php' -not -path './vendor/*' -not -path './node_modules/*' -print0 | xargs -0 -n1 php -l > /dev/null
       - name: Unit tests
-        run: php tests/unit/HitTest.php
+        run: |
+          if [ -f tests/unit/HitTest.php ]; then php tests/unit/HitTest.php
+          else echo "no tests/unit/HitTest.php at this commit; syntax check only"; fi
 
   build:
     name: Admin build
@@ -47,21 +55,31 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+      - name: Has an e2e suite?
+        id: has
+        run: |
+          if [ -x tests/e2e/run.sh ]; then echo "run=true" >> "$GITHUB_OUTPUT"
+          else echo "run=false" >> "$GITHUB_OUTPUT"; echo "no tests/e2e/run.sh at this commit; skipping"; fi
       - uses: shivammathur/setup-php@v2
+        if: steps.has.outputs.run == 'true'
         with:
           php-version: "8.3"
           tools: composer
           coverage: none
-      - run: composer install --no-dev --optimize-autoloader --no-interaction
+      - if: steps.has.outputs.run == 'true'
+        run: composer install --no-dev --optimize-autoloader --no-interaction
       - uses: actions/setup-node@v4
+        if: steps.has.outputs.run == 'true'
         with:
           node-version: 22
           cache: npm
-      - run: npm ci && npm run build
+      - if: steps.has.outputs.run == 'true'
+        run: npm ci && npm run build
       - name: Run e2e
+        if: steps.has.outputs.run == 'true'
         run: tests/e2e/run.sh
       - name: Summary
-        if: always()
+        if: always() && steps.has.outputs.run == 'true'
         run: cat tests/e2e/out/summary.json || true
 
   secrets:
