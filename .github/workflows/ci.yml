@@ -105,11 +105,11 @@ jobs:
         with:
           name: nitrospark-package
           path: package
-      - name: Browser
+      - name: Browser (the runner already has the system packages Chromium needs)
         run: |
           chmod 644 "$NS_ZIP"
           mkdir -p "$PLAYWRIGHT_DIR" && cd "$PLAYWRIGHT_DIR" && npm init -y > /dev/null
-          npm install --no-fund --no-audit playwright@1.66.1 && npx playwright install --with-deps chromium
+          npm install --no-fund --no-audit playwright@1.66.1 && npx playwright install chromium
       - name: Run e2e
         run: ${{ matrix.run }}
       - name: Summary
