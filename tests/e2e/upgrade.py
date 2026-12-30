@@ -233,6 +233,14 @@ def main():
     answers = at_once(lambda: choices("POST", on, admin))
     check(f"{AT_ONCE} switch-on requests at once all work", answers, [(200, {**OFF, "page_views": True})] * AT_ONCE)
     check("three tables", len(tables()), 3)
+    with concurrent.futures.ThreadPoolExecutor(2) as pool:
+        lost = 0
+        for _ in range(10):  # Two different switches at the same moment, from both off.
+            choices("POST", {"page_views": False, "sales": False}, admin)
+            list(pool.map(lambda change: choices("POST", change, admin), ({"page_views": True}, {"sales": True})))
+            lost += choices(headers=admin) != (200, {**OFF, "page_views": True, "sales": True})
+    check("two switches changed at once: both are kept, 10 times out of 10", lost, 0)
+    choices("POST", {"sales": False}, admin)
     check("each table was created exactly once", creates() - created, 3)
     check("one daily job", cron_events(), 1)
     php("array_map([$wpdb, 'query'], array_map(fn($t) => \"DROP TABLE $t\", $wpdb->get_col(\"SHOW TABLES LIKE '%nitrospark%'\")))")
@@ -296,6 +304,7 @@ def main():
 
     print("\n== Page cache")
     wp("plugin", "install", "cache-enabler", "--activate")
+    time.sleep(3)  # It changes wp-config.php, which the opcache keeps for 2 seconds.
     http("GET", url)
     status, html, head = http("GET", url)
     check("the page comes from the cache", (head.get("X-Cache-Handler"), "ns-insights.js" in html), ("cache-enabler-engine", True))

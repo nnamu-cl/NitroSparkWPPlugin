@@ -28,6 +28,8 @@ wp core install --url="$SITE" --title="NS E2E" --admin_user=admin --admin_passwo
 wp option update timezone_string UTC
 wp rewrite structure '/%postname%/'
 wp plugin install woocommerce --activate
+# WooCommerce ends the first request after its own activation early, without an error.
+wp eval '' || true
 wp plugin install /package/nitrospark.zip --activate
 wp plugin is-active nitrospark
 wp option update woocommerce_cheque_settings '{"enabled":"yes","title":"Cheque"}' --format=json

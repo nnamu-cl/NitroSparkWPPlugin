@@ -2,7 +2,8 @@
 /**
  * Pure helpers for parsing and classifying tracker hits.
  *
- * No WordPress calls in this file, so it can be unit tested with plain PHP
+ * The only WordPress call in this file is wp_parse_url(), so it can be unit
+ * tested with plain PHP
  * (see tests/unit/HitTest.php).
  *
  * @package NitroSpark\Insights
@@ -92,7 +93,7 @@ class Hit {
 			return null;
 		}
 
-		$url = parse_url( $payload['u'] );
+		$url = wp_parse_url( $payload['u'] );
 		if ( ! is_array( $url ) || empty( $url['host'] ) || ! in_array( strtolower( $url['scheme'] ?? '' ), array( 'http', 'https' ), true ) ) {
 			return null;
 		}
@@ -121,7 +122,7 @@ class Hit {
 
 		$referrer = '';
 		if ( isset( $payload['r'] ) && is_string( $payload['r'] ) && '' !== $payload['r'] && strlen( $payload['r'] ) <= 2048 ) {
-			$ref_host = parse_url( $payload['r'], PHP_URL_HOST );
+			$ref_host = wp_parse_url( $payload['r'], PHP_URL_HOST );
 			if ( is_string( $ref_host ) && '' !== $ref_host ) {
 				$ref_host = self::bare_host( $ref_host );
 				// Internal navigation is not a referrer. Only the host is kept.

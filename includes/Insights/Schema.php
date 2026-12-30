@@ -69,7 +69,7 @@ class Schema {
 
 	/**
 	 * Creates or upgrades the tables, once. Requests can arrive together, so
-	 * a database lock lets one of them do the work while the others wait.
+	 * one of them does the work while the others wait.
 	 *
 	 * @return bool Whether the tables are in place.
 	 */
@@ -78,37 +78,55 @@ class Schema {
 			return true;
 		}
 
+		return true === self::locked(
+			'nitrospark_db_',
+			self::DB_VERSION_OPTION,
+			static function (): bool {
+				if ( self::is_current() ) {
+					return true; // Another request finished while this one waited.
+				}
+				self::create_tables();
+				if ( ! self::tables_exist() ) {
+					return false;
+				}
+				update_option( self::DB_VERSION_OPTION, self::DB_VERSION, true );
+				Traffic::ensure_scheduled();
+				return true;
+			}
+		);
+	}
+
+	/**
+	 * Runs $work while no other request on this site runs the same kind of
+	 * work, with $option read fresh from the database.
+	 *
+	 * @return mixed The result of $work, or null when another request held the lock too long.
+	 */
+	public static function locked( string $prefix, string $option, callable $work ) {
 		global $wpdb;
+
 		// GET_LOCK is server wide, so the name is unique to this site's tables.
-		$lock   = 'nitrospark_db_' . md5( ( defined( 'DB_NAME' ) ? DB_NAME : '' ) . '|' . $wpdb->prefix );
+		$lock   = $prefix . md5( ( defined( 'DB_NAME' ) ? DB_NAME : '' ) . '|' . $wpdb->prefix );
 		$quiet  = $wpdb->suppress_errors( true );
 		$locked = $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, 10)', $lock ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
 		$wpdb->suppress_errors( $quiet );
 		if ( '0' === (string) $locked ) {
-			return false; // Another request is still working on it.
+			return null;
 		}
 		// Null means this database has no GET_LOCK (some clusters): go on without it.
 
-		// Another request may have finished while this one waited, so read
-		// the version from the database rather than this request's cache.
+		// What this request read before it waited may be out of date.
 		wp_cache_delete( 'alloptions', 'options' );
 		wp_cache_delete( 'notoptions', 'options' );
-		wp_cache_delete( self::DB_VERSION_OPTION, 'options' );
+		wp_cache_delete( $option, 'options' );
 
-		$done = self::is_current();
-		if ( ! $done ) {
-			self::create_tables();
-			$done = self::tables_exist();
-			if ( $done ) {
-				update_option( self::DB_VERSION_OPTION, self::DB_VERSION, true );
-				Traffic::ensure_scheduled();
+		try {
+			return $work();
+		} finally {
+			if ( null !== $locked ) {
+				$wpdb->query( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $lock ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
 			}
 		}
-
-		if ( null !== $locked ) {
-			$wpdb->query( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $lock ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
-		}
-		return $done;
 	}
 
 	private static function tables_exist(): bool {

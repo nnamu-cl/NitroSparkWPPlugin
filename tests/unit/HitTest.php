@@ -6,6 +6,11 @@
 
 declare( strict_types=1 );
 
+// WordPress' own version is parse_url() made to behave the same on every PHP version.
+function wp_parse_url( string $url, int $component = -1 ) {
+	return parse_url( $url, $component );
+}
+
 require __DIR__ . '/../../includes/Insights/Hit.php';
 
 use NitroSpark\Insights\Hit;

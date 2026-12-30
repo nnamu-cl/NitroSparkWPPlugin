@@ -53,8 +53,7 @@ class Settings {
 	 * @return array<string,mixed>|\WP_Error The saved settings.
 	 */
 	public static function update( array $input ) {
-		$settings = self::get();
-
+		$changes = array();
 		foreach ( self::CHOICES as $choice ) {
 			if ( ! array_key_exists( $choice, $input ) ) {
 				continue;
@@ -65,19 +64,31 @@ class Settings {
 				/* translators: %s: name of the setting. */
 				return new \WP_Error( 'nitrospark_invalid_choice', sprintf( __( '%s must be true or false.', 'nitrospark' ), $choice ), array( 'status' => 400 ) );
 			}
-			$settings[ $choice ] = rest_sanitize_boolean( $input[ $choice ] );
+			$changes[ $choice ] = rest_sanitize_boolean( $input[ $choice ] );
 		}
 		if ( array_key_exists( 'retention_days', $input ) ) {
-			$settings['retention_days'] = self::clamp_retention( $input['retention_days'] );
+			$changes['retention_days'] = self::clamp_retention( $input['retention_days'] );
+		}
+		if ( ! $changes ) {
+			return self::get();
 		}
 
 		// The tables only exist on sites that count views.
-		if ( $settings['page_views'] && ! Schema::install() ) {
+		if ( ! empty( $changes['page_views'] ) && ! Schema::install() ) {
 			return new \WP_Error( 'nitrospark_tables_failed', __( 'Article view counting could not be turned on: the database tables could not be created.', 'nitrospark' ), array( 'status' => 500 ) );
 		}
 
-		update_option( self::OPTION, $settings, true );
-		return $settings;
+		// Two changes at the same moment must not undo each other.
+		$saved = Schema::locked(
+			'nitrospark_set_',
+			self::OPTION,
+			static function () use ( $changes ): array {
+				$settings = array_merge( self::get(), $changes );
+				update_option( self::OPTION, $settings, true );
+				return $settings;
+			}
+		);
+		return $saved ?? new \WP_Error( 'nitrospark_busy', __( 'The settings are being changed by another request. Please try again.', 'nitrospark' ), array( 'status' => 503 ) );
 	}
 
 	public static function clamp_retention( $value ): int {
