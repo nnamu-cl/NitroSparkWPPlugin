@@ -12,62 +12,102 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 /**
- * The site owner's data choices, stored in one option.
+ * The site owner's data choices.
  *
- * Nothing is read until an administrator allows it: a missing option means
- * everything is off, after installing and after an update alike. page_views and
- * sales are part of what the administrator approves when connecting the site,
- * where both are on unless they are switched off (see connect_choices()).
+ * DEFAULTS is the only place that says how each setting starts. The option holds
+ * only what an administrator chose, so a new default in a plugin update reaches
+ * every site where that setting was never chosen, and never overrules a choice.
+ *
+ * Nothing is counted or read before an administrator connects the site.
  *
  *   page_views         count article views on this site and let NitroSpark read the totals
  *   sales              let NitroSpark read WooCommerce sales totals
  *   order_attribution  link orders to the page that brought the buyer (needs both of the above)
+ *   retention_days     how long single page views are kept
  */
 class Settings {
 
 	public const OPTION = 'nitrospark_insights_settings';
 
+	public const DEFAULTS = array(
+		'page_views'        => true,
+		'sales'             => true,
+		'order_attribution' => false,
+		'retention_days'    => 30,
+	);
+
 	public const CHOICES = array( 'page_views', 'sales', 'order_attribution' );
 
-	public const MIN_RETENTION_DAYS     = 1;
-	public const MAX_RETENTION_DAYS     = 365;
-	public const DEFAULT_RETENTION_DAYS = 30;
+	public const MIN_RETENTION_DAYS = 1;
+	public const MAX_RETENTION_DAYS = 365;
+
+	/** Set once keep_older_sites_off() has looked at this site. */
+	public const CHECKED_OPTION = 'nitrospark_insights_checked';
+
+	/** Inside the option: page_views and sales are off, but nobody chose that. */
+	private const NOT_CHOSEN = 'not_chosen';
 
 	/**
 	 * @return array{page_views:bool,sales:bool,order_attribution:bool,retention_days:int}
 	 */
 	public static function get(): array {
-		$stored = get_option( self::OPTION, array() );
-		$stored = is_array( $stored ) ? $stored : array();
+		$settings = array_merge( self::DEFAULTS, array_intersect_key( self::stored(), self::DEFAULTS ) );
 
-		$settings = array();
 		foreach ( self::CHOICES as $choice ) {
-			$settings[ $choice ] = true === ( $stored[ $choice ] ?? false );
+			$settings[ $choice ] = true === $settings[ $choice ];
 		}
-		$settings['retention_days'] = self::clamp_retention( $stored['retention_days'] ?? self::DEFAULT_RETENTION_DAYS );
+		$settings['retention_days'] = self::clamp_retention( $settings['retention_days'] );
 		return $settings;
 	}
 
+	/** What the database holds: only the settings that were chosen. */
+	private static function stored(): array {
+		$stored = get_option( self::OPTION, array() );
+		return is_array( $stored ) ? $stored : array();
+	}
+
 	/**
-	 * The choices offered on the approval screen, and how each one starts: on,
-	 * or the way the administrator left it if the settings were saved before.
+	 * Before 1.2.1 everything was off until an administrator turned it on. Sites
+	 * that were connected then and never chose stay off. Runs once per site, on
+	 * the first load of 1.2.1 or later, so before a new site can be connected.
+	 */
+	public static function keep_older_sites_off(): void {
+		if ( get_option( self::CHECKED_OPTION ) ) {
+			return;
+		}
+		if ( self::is_connected() && ! self::stored() ) {
+			update_option(
+				self::OPTION,
+				array(
+					'page_views'     => false,
+					'sales'          => false,
+					self::NOT_CHOSEN => true,
+				),
+				true
+			);
+		}
+		update_option( self::CHECKED_OPTION, 1, true );
+	}
+
+	/**
+	 * The choices offered on the approval screen, and how each one starts: the
+	 * way the administrator left it, or the default if it was never chosen.
 	 * Sales are only offered when there is a shop.
 	 *
 	 * @return array<string,bool>
 	 */
 	public static function connect_choices(): array {
-		$decided = is_array( get_option( self::OPTION, null ) );
-		$current = self::get();
+		$start = isset( self::stored()[ self::NOT_CHOSEN ] ) ? self::DEFAULTS : self::get();
 
-		$choices = array( 'page_views' => $decided ? $current['page_views'] : true );
+		$choices = array( 'page_views' => $start['page_views'] );
 		if ( Sales::woocommerce_active() ) {
-			$choices['sales'] = $decided ? $current['sales'] : true;
+			$choices['sales'] = $start['sales'];
 		}
 		return $choices;
 	}
 
 	/**
-	 * Saves the given fields (others keep their current value).
+	 * Saves the given fields, and only those: a setting that was never chosen keeps following DEFAULTS.
 	 *
 	 * @param array<string,mixed> $input Fields to change. Choices must be booleans.
 	 * @return array<string,mixed>|\WP_Error The saved settings.
@@ -103,9 +143,12 @@ class Settings {
 			'nitrospark_set_',
 			self::OPTION,
 			static function () use ( $changes ): array {
-				$settings = array_merge( self::get(), $changes );
-				update_option( self::OPTION, $settings, true );
-				return $settings;
+				$chosen = array_merge( self::stored(), $changes );
+				if ( isset( $changes['page_views'] ) || isset( $changes['sales'] ) ) {
+					unset( $chosen[ self::NOT_CHOSEN ] );
+				}
+				update_option( self::OPTION, $chosen, true );
+				return self::get();
 			}
 		);
 		return $saved ?? new \WP_Error( 'nitrospark_busy', __( 'The settings are being changed by another request. Please try again.', 'nitrospark' ), array( 'status' => 503 ) );
@@ -114,7 +157,7 @@ class Settings {
 	public static function clamp_retention( $value ): int {
 		$days = is_numeric( $value ) ? (int) $value : 0;
 		if ( $days <= 0 ) {
-			$days = self::DEFAULT_RETENTION_DAYS;
+			$days = self::DEFAULTS['retention_days'];
 		}
 		return max( self::MIN_RETENTION_DAYS, min( self::MAX_RETENTION_DAYS, $days ) );
 	}
@@ -127,10 +170,10 @@ class Settings {
 	}
 
 	/**
-	 * True when views are being counted: turned on and connected.
+	 * True when views are being counted: turned on, connected, and the tables exist.
 	 */
 	public static function page_views_active(): bool {
-		return self::get()['page_views'] && self::is_connected();
+		return self::get()['page_views'] && self::is_connected() && Schema::is_current();
 	}
 
 	/**

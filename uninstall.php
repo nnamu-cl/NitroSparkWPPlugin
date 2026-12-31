@@ -50,6 +50,7 @@ $nitrospark_remove_site_data = static function (): void {
 	delete_option( 'nitrospark_author' );
 	delete_post_meta_by_key( '_nitrospark' );
 	delete_option( 'nitrospark_insights_settings' );
+	delete_option( 'nitrospark_insights_checked' );
 	delete_option( 'nitrospark_insights_salt' );
 	delete_option( 'nitrospark_insights_db_version' );
 	wp_clear_scheduled_hook( 'nitrospark_insights_daily' );
