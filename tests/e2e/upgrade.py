@@ -540,7 +540,7 @@ def main():
     fresh = {**OFF, "connected": False}  # connect_checks switched both off
     check("without a key the site is not connected", choices(headers=admin), (200, fresh))
     check("choice can be made before connecting", choices("POST", on, admin), (200, {**fresh, "page_views": True}))
-    check("but nothing is counted until connected", (visit(url)["script"], beacon(url, post_id), len(rows())), (0, 204, 0))
+    check("but nothing is counted until connected", stored_by(lambda: (visit(url)["script"], beacon(url, post_id))), (0, (0, 204)))
     approval_checks(admin, url)
     defaults_checks(admin, url)
     # approval_checks sends one unclear answer on purpose; nothing else may be in the log.
