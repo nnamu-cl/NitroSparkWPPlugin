@@ -125,7 +125,7 @@ On NitroSpark's servers, so it adds no AI processing load to your hosting.
 
 The name of the user who connected the site. To change it, open the NitroSpark menu and pick another user who can write posts, or NitroSpark, under **Author of new articles**. Articles that already exist keep their author. If that user is deleted or can no longer write posts, new articles show NitroSpark until you pick someone else.
 
-As with any article in WordPress, the author's name and author page are public, and WordPress can email the author about new comments.
+As with any article in WordPress, the author's name and author page are public, and WordPress can email the author about new comments. The address of the author page can contain their username.
 
 = Is my site safe? What can NitroSpark access? =
 
