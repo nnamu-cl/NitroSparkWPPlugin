@@ -530,6 +530,22 @@ def main():
     check("publisher account removed", publishers(), [])
     check("articles kept", (http("GET", first["link"])[0], http("GET", url)[0]), (200, 200))
 
+    print("\n== Update from 1.2.0, where a setting that was never chosen was off")
+    for name, answer, after, starts in (
+        ("never chosen: stays off", {}, OFF, "1"),
+        ("both chosen on: stays on", {"page_views": True, "sales": True}, DEFAULTS, "1"),
+        ("both chosen off: stays off", {"page_views": False, "sales": False}, OFF, "0"),
+    ):
+        wp("plugin", "install", "nitrospark", "--version=1.2.0", "--activate")
+        time.sleep(3)
+        check(f"1.2.0 connected, {name.split(':')[0]}", (callback(KEY, **answer), choices(headers=admin)), (200, (200, {**after, "version": "1.2.0"})))
+        wp("plugin", "install", "/package/nitrospark.zip", "--force")
+        time.sleep(3)
+        check(name, choices(headers=admin), (200, after))
+        check("the key still works, and connecting again starts from that", (key_works(KEY), offered()), (True, {"page_views": starts}))
+        wp("plugin", "deactivate", "nitrospark")
+        wp("plugin", "uninstall", "nitrospark")
+
     print("\n== Fresh install")
     wp("plugin", "install", "/package/nitrospark.zip", "--activate")
     time.sleep(3)
