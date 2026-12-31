@@ -226,7 +226,7 @@ export default function Dashboard() {
 
 			{/* ── User profile ─────────────────────────────────────────────── */}
 			<Card>
-				<CardContent className="flex flex-row items-center gap-4">
+				<CardContent className="flex flex-row flex-wrap items-center gap-4">
 					<div className="flex h-20 w-20 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground font-semibold">
 						{ initials }
 					</div>
@@ -236,13 +236,13 @@ export default function Dashboard() {
 							<div className="h-3 w-48 animate-pulse rounded bg-muted" />
 						</div>
 					) : (
-						<div>
+						<div className="min-w-0 grow basis-32 wrap-anywhere">
 							<p className="font-semibold">{ user?.name || displayName }</p>
 							<p className="text-muted-foreground">{ user?.email || '—' }</p>
 						</div>
 					) }
 					{ wpData.isConnected && (
-						<span className="ml-auto inline-flex items-center gap-1.5 text-emerald-600 text-xs font-bold">
+						<span className="sm:ml-auto inline-flex items-center gap-1.5 text-emerald-600 text-xs font-bold whitespace-nowrap">
 							<span className="h-2 w-2 rounded-full bg-emerald-500" />
 							Connection Active
 						</span>

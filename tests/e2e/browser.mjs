@@ -1,6 +1,8 @@
 // A real Chromium for the end-to-end tests. Playwright is resolved from PLAYWRIGHT_DIR.
 //   node browser.mjs visit URL JSON      open a page as a visitor, print what it did
 //   node browser.mjs settings SITE JSON  click through the NitroSpark settings card
+//   node browser.mjs author SITE JSON    read the author setting, or pick a name in it
+//   node browser.mjs connect SITE JSON   read the Connect screen
 import { createRequire } from 'node:module';
 import { mkdirSync } from 'node:fs';
 
@@ -16,7 +18,7 @@ const context = await browser.newContext({
 	viewport: { width: 1280, height: 1000 },
 });
 // The platform is never contacted from a test.
-await context.route(/nitrospark\.ai/, (route) => route.fulfill({ status: 200, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*' }, body: '{"wpc_user_name":"Test Owner","wpc_user_email":"owner@example.test","wpc_content_items":[],"wpc_total":0}' }));
+await context.route(/nitrospark\.ai/, (route) => route.fulfill({ status: 200, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*' }, body: JSON.stringify({ wpc_user_name: 'Test Owner', wpc_user_email: 'owner@example.test', wpc_content_items: [], wpc_total: 0, ...opts.platform }) }));
 if (opts.navigator) {
 	await context.addInitScript((props) => {
 		for (const [k, v] of Object.entries(props)) Object.defineProperty(navigator, k, { get: () => v });
@@ -26,8 +28,11 @@ const page = await context.newPage();
 
 async function login(site) {
 	await page.goto(`${site}/wp-login.php`);
+	// WordPress moves the cursor to the username shortly after loading. Text typed at that moment lands in the wrong field.
+	await page.waitForFunction(() => document.activeElement?.id === 'user_login');
 	await page.fill('#user_login', opts.user);
 	await page.fill('#user_pass', opts.password);
+	if (await page.inputValue('#user_login') !== opts.user) throw new Error('The sign-in form was not filled in correctly.');
 	await Promise.all([page.waitForURL(/wp-admin/), page.click('#wp-submit')]);
 }
 
@@ -72,5 +77,65 @@ if (command === 'settings') {
 	await page.waitForTimeout(500);
 	await page.screenshot({ path: `${opts.out}/3-phone.png` });
 	console.log(JSON.stringify({ log, sideways: await page.evaluate(() => document.querySelector('[data-testid=insights-settings]').scrollWidth > window.innerWidth) }));
+}
+
+/** Desktop and phone pictures of the open page. Returns everything in NitroSpark's page that runs off the phone screen. */
+async function pictures() {
+	mkdirSync(opts.out, { recursive: true });
+	await page.waitForTimeout(500);
+	await page.screenshot({ path: `${opts.out}/${opts.name}-desktop.png` });
+	await page.setViewportSize({ width: 390, height: 1100 });
+	await page.waitForTimeout(500);
+	await page.screenshot({ path: `${opts.out}/${opts.name}-phone.png` });
+	return page.evaluate(() => {
+		const wide = [];
+		const measure = (what, name) => {
+			for (const box of what.getClientRects()) {
+				if (box.width && (box.left < -0.5 || box.right > window.innerWidth + 0.5)) wide.push(`${name} ${Math.round(box.left)} to ${Math.round(box.right)}`);
+			}
+		};
+		const nodes = document.createTreeWalker(document.getElementById('nitrospark-admin'), NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
+		let seen = 0;
+		while (nodes.nextNode()) {
+			const node = nodes.currentNode;
+			seen++;
+			if (node.nodeType === Node.ELEMENT_NODE) { measure(node, `<${node.localName}>`); continue; }
+			// Text can run out of an element that is not too wide itself.
+			const text = document.createRange();
+			text.selectNodeContents(node);
+			measure(text, `"${node.data.trim().slice(0, 40)}"`);
+		}
+		if (seen < 10) throw new Error('The page was empty when it was measured.');
+		return wide;
+	});
+}
+
+if (command === 'author') {
+	await login(url);
+	await page.goto(`${url}/wp-admin/admin.php?page=nitrospark`);
+	const select = page.getByLabel('Author of new articles');
+	await select.waitFor();
+	await page.getByText(opts.platform?.wpc_user_email ?? 'owner@example.test').waitFor();
+	if (opts.pick) {
+		await Promise.all([page.waitForResponse((r) => r.url().includes('/admin/author') && r.request().method() === 'POST'), select.selectOption({ label: opts.pick })]);
+		await page.waitForFunction(() => !document.getElementById('ns-author').disabled);
+	}
+	const card = page.getByTestId('author-setting');
+	const note = card.getByRole('status');
+	console.log(JSON.stringify({
+		shown: await select.evaluate((s) => s.selectedOptions[0].label),
+		options: await select.evaluate((s) => [...s.options].map((o) => o.label)),
+		note: await note.count() ? (await note.innerText()).trim() : '',
+		alerts: await card.getByRole('alert').count(),
+		wide: await pictures(),
+	}));
+}
+
+if (command === 'connect') {
+	await login(url);
+	await page.goto(`${url}/wp-admin/admin.php?page=nitrospark`);
+	await page.getByRole('button', { name: 'Connect NitroSpark account' }).waitFor();
+	const text = (await page.getByTestId('new-author').innerText()).replace(/\s+/g, ' ').trim();
+	console.log(JSON.stringify({ text, wide: await pictures() }));
 }
 await browser.close();

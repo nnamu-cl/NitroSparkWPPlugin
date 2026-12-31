@@ -4,6 +4,7 @@ declare( strict_types=1 );
 
 namespace NitroSpark\Admin;
 
+use NitroSpark\Core\Author;
 use NitroSpark\Insights\Settings;
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -57,6 +58,8 @@ class Assets {
 			'isConnected' => ! empty( get_option( 'nitrospark_auth_key' ) ),
 			'debug'       => defined( 'SCRIPT_DEBUG' ) && SCRIPT_DEBUG,
 			'connectUrl'  => $this->get_connect_url(),
+			// Named on the Connect screen, before the administrator agrees.
+			'newAuthor'   => Author::name_when_connected_by( $current_user->ID ),
 		] );
 	}
 
