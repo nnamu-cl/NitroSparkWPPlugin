@@ -28,8 +28,11 @@ const page = await context.newPage();
 
 async function login(site) {
 	await page.goto(`${site}/wp-login.php`);
+	// WordPress moves the cursor to the username shortly after loading. Text typed at that moment lands in the wrong field.
+	await page.waitForFunction(() => document.activeElement?.id === 'user_login');
 	await page.fill('#user_login', opts.user);
 	await page.fill('#user_pass', opts.password);
+	if (await page.inputValue('#user_login') !== opts.user) throw new Error('The sign-in form was not filled in correctly.');
 	await Promise.all([page.waitForURL(/wp-admin/), page.click('#wp-submit')]);
 }
 
