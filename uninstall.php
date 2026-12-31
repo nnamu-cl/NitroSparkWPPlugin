@@ -12,13 +12,15 @@ if ( ! defined( 'WP_UNINSTALL_PLUGIN' ) ) {
 }
 
 // Remove the NitroSpark publisher account, keeping its posts by handing
-// them to the administrator who connected the site (or any administrator).
+// them to the administrator who connected the site (or any administrator, when
+// that user is gone or may no longer write posts). Articles that already show
+// another user stay with that user.
 $nitrospark_service_user_id = (int) get_option( 'nitrospark_service_user_id', 0 );
 if ( $nitrospark_service_user_id && get_user_meta( $nitrospark_service_user_id, 'nitrospark_service_user', true ) ) {
 	require_once ABSPATH . 'wp-admin/includes/user.php';
 
 	$nitrospark_reassign = (int) get_option( 'nitrospark_connected_by', 0 );
-	if ( ! $nitrospark_reassign || ! get_user_by( 'id', $nitrospark_reassign ) ) {
+	if ( ! $nitrospark_reassign || ! user_can( $nitrospark_reassign, 'edit_posts' ) ) {
 		$nitrospark_admins   = get_users(
 			array(
 				'role'   => 'administrator',
@@ -41,9 +43,12 @@ delete_option( 'nitrospark_connected_by' );
 delete_option( 'nitrospark_service_user_id' );
 delete_option( 'nitrospark_debug_log' );
 
+// The author choice and the mark on NitroSpark's articles, then
 // NitroSpark Insights: choices, daily salt, tables, short-lived cached values and the daily job.
-$nitrospark_remove_insights = static function (): void {
+$nitrospark_remove_site_data = static function (): void {
 	global $wpdb;
+	delete_option( 'nitrospark_author' );
+	delete_post_meta_by_key( '_nitrospark' );
 	delete_option( 'nitrospark_insights_settings' );
 	delete_option( 'nitrospark_insights_salt' );
 	delete_option( 'nitrospark_insights_db_version' );
@@ -58,9 +63,9 @@ $nitrospark_remove_insights = static function (): void {
 if ( is_multisite() ) {
 	foreach ( get_sites( array( 'fields' => 'ids', 'number' => 0 ) ) as $nitrospark_site_id ) {
 		switch_to_blog( $nitrospark_site_id );
-		$nitrospark_remove_insights();
+		$nitrospark_remove_site_data();
 		restore_current_blog();
 	}
 } else {
-	$nitrospark_remove_insights();
+	$nitrospark_remove_site_data();
 }

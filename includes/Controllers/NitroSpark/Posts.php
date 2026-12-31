@@ -2,6 +2,8 @@
 
 namespace NitroSpark\Controllers\NitroSpark;
 
+use NitroSpark\Core\Author;
+
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
@@ -30,6 +32,10 @@ class Posts {
 	/**
 	 * POST /nitrospark-actions/posts → POST /wp/v2/posts
 	 *
+	 * The article gets the author the site owner wants (see Core\Author) and
+	 * the mark that tells NitroSpark's articles from others. The mark is saved
+	 * with the post itself, so it is there even if another plugin fails later.
+	 *
 	 * @param \WP_REST_Request $request
 	 * @return \WP_REST_Response
 	 */
@@ -37,12 +43,26 @@ class Posts {
 		$internal = new \WP_REST_Request( 'POST', '/wp/v2/posts' );
 		$internal->set_body( $request->get_body() );
 		$internal->set_header( 'Content-Type', 'application/json' );
+		Author::fill_in( $internal );
 
-		return rest_do_request( $internal );
+		$mark = static function ( $post ) {
+			if ( $post instanceof \stdClass ) {
+				$post->meta_input = array( Author::MARK => 1 ) + (array) ( $post->meta_input ?? array() );
+			}
+			return $post;
+		};
+		add_filter( 'rest_pre_insert_post', $mark, 99 );
+		try {
+			return rest_do_request( $internal );
+		} finally {
+			remove_filter( 'rest_pre_insert_post', $mark, 99 );
+		}
 	}
 
 	/**
 	 * POST /nitrospark-actions/posts/{id} → POST /wp/v2/posts/{id}
+	 *
+	 * Never changes the author of an existing article.
 	 *
 	 * @param \WP_REST_Request $request
 	 * @return \WP_REST_Response
@@ -52,6 +72,7 @@ class Posts {
 		$internal = new \WP_REST_Request( 'POST', "/wp/v2/posts/{$id}" );
 		$internal->set_body( $request->get_body() );
 		$internal->set_header( 'Content-Type', 'application/json' );
+		unset( $internal['author'] );
 
 		return rest_do_request( $internal );
 	}

@@ -173,6 +173,16 @@ async function wpFetch(path, options = {}) {
 	return data;
 }
 
+/** GET admin/author */
+export function fetchAuthorSetting() {
+	return wpFetch('admin/author');
+}
+
+/** POST admin/author with a user id, or 0 for NitroSpark */
+export function saveAuthorSetting(author) {
+	return wpFetch('admin/author', { method: 'POST', body: JSON.stringify({ author }) });
+}
+
 /** GET admin/insights/settings */
 export function fetchInsightsSettings() {
 	return wpFetch('admin/insights/settings');

@@ -29,10 +29,13 @@ export default function ConnectPage() {
 				</CardHeader>
 				<CardContent>
 					<p className="mb-4 text-sm text-muted-foreground">
-						Connecting creates a dedicated &ldquo;NitroSpark&rdquo; user on this site.
-						NitroSpark publishes through that user, which can only create and edit
-						posts and upload media. It has no access to plugins, themes, users or
-						settings, and it cannot sign in. You can review everything before you approve.
+						Connecting creates a restricted &ldquo;NitroSpark&rdquo; user on this site.
+						It can only create and edit posts and upload media. It has no access to
+						plugins, themes, users or settings, and it cannot sign in.
+					</p>
+					<p className="mb-4 text-sm text-muted-foreground" data-testid="new-author">
+						New articles show <strong>{ window.nitrospark?.newAuthor }</strong> as the author.
+						You can change this later.
 					</p>
 					<Button className="w-full" onClick={ handleConnect }>
 						Connect NitroSpark account

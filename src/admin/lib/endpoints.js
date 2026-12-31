@@ -111,6 +111,9 @@ const WP_PLUGIN = {
 		PRODUCT_CATEGORIES: `${WP_BASE}/actions/wc/products/categories`,
 	},
 
+	/** GET / POST - whose name new articles show (administrator) */
+	AUTHOR: `${WP_BASE}/admin/author`,
+
 	INSIGHTS: {
 		/** GET - feature status (X-NitroSpark-Key) */
 		STATUS:   `${WP_BASE}/insights/status`,

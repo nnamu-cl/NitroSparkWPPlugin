@@ -1,8 +1,8 @@
 name: CI
 
 # PHP lint and unit tests (8.1, 8.3), the release package, WordPress.org's Plugin Check on that
-# package, end-to-end runs that install it (with WooCommerce; upgrade from the released version on
-# the newest and the oldest supported WordPress), and a secret scan. Public repo, so runners are free.
+# package, end-to-end runs that install it (with WooCommerce; upgrade from the released version and
+# the author of articles on the newest and the oldest supported WordPress), and a secret scan. Public repo, so runners are free.
 on:
   push:
     branches: [master]
@@ -92,8 +92,14 @@ jobs:
           - { id: woocommerce, name: "WordPress + WooCommerce in docker", run: tests/e2e/run.sh, wp: php8.3-apache }
           - { id: upgrade, name: "upgrade, newest WordPress", run: tests/e2e/upgrade.py, wp: php8.3-apache }
           - { id: upgrade-oldest, name: "upgrade, WordPress 6.6 + PHP 8.1", run: tests/e2e/upgrade.py, wp: 6.6-php8.1-apache }
+          - { id: author, name: "article author, newest WordPress", run: tests/e2e/author.py, wp: php8.3-apache }
+          - { id: author-woo, name: "article author, newest WordPress + WooCommerce", run: tests/e2e/author.py, wp: php8.3-apache, woo: latest }
+          - { id: author-oldest, name: "article author, WordPress 6.6 + PHP 8.1", run: tests/e2e/author.py, wp: 6.6-php8.1-apache }
+          # 9.8 is the last WooCommerce that runs on WordPress 6.6.
+          - { id: author-oldest-woo, name: "article author, WordPress 6.6 + WooCommerce 9.8", run: tests/e2e/author.py, wp: 6.6-php8.1-apache, woo: 9.8.5 }
     env:
       WP_TAG: ${{ matrix.wp }}
+      WOO: ${{ matrix.woo }}
       NS_ZIP: ${{ github.workspace }}/package/nitrospark.zip
       PLAYWRIGHT_DIR: ${{ github.workspace }}/../playwright
     steps:
@@ -114,7 +120,7 @@ jobs:
         run: ${{ matrix.run }}
       - name: Summary
         if: always()
-        run: cat tests/e2e/out/summary.json tests/e2e/out/upgrade.json 2>/dev/null || true
+        run: cat tests/e2e/out/summary.json tests/e2e/out/upgrade.json tests/e2e/out/author.json 2>/dev/null || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -123,6 +129,7 @@ jobs:
           path: |
             tests/e2e/out/summary.json
             tests/e2e/out/upgrade.json
+            tests/e2e/out/author.json
             tests/e2e/out/traffic*.json
             tests/e2e/out/screens*/
 

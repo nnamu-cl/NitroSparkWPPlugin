@@ -57,6 +57,18 @@ Route::prefix(
 			'\NitroSpark\Controllers\NitroSpark\InsightsSettings@permission'
 		);
 
+		// Whose name new articles show. Administrators only, never the site key.
+		$route->get(
+			'/admin/author',
+			'\NitroSpark\Controllers\NitroSpark\AuthorSettings@get',
+			'\NitroSpark\Controllers\NitroSpark\InsightsSettings@permission'
+		);
+		$route->post(
+			'/admin/author',
+			'\NitroSpark\Controllers\NitroSpark\AuthorSettings@update',
+			'\NitroSpark\Controllers\NitroSpark\InsightsSettings@permission'
+		);
+
 		// Allow hooks to add more custom API routes.
 		do_action( 'nitrospark_api', $route );
 	}

@@ -4,7 +4,7 @@ Tags: seo, ai, content, automation, woocommerce
 Requires at least: 6.6
 Tested up to: 7.2
 Requires PHP: 8.1
-Stable tag: 1.1.1
+Stable tag: 1.2.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -47,7 +47,7 @@ See [plans and pricing](https://nitrospark.ai/pricing/).
 
 = Built to be safe =
 
-Connecting creates a dedicated "NitroSpark" user with a limited **NitroSpark Publisher** role that can only write posts and upload media. It cannot touch plugins, themes, users or settings, and it cannot log in. The plugin never shares your WordPress password, and you can disconnect at any time.
+Connecting creates a dedicated "NitroSpark" user with a limited **NitroSpark Publisher** role that can only write posts and upload media. It cannot touch plugins, themes, users or settings, and it cannot log in. NitroSpark does all its work as this user. Your visitors see your own name on new articles, or the author you choose. The plugin never shares your WordPress password, and you can disconnect at any time.
 
 = Requirements =
 
@@ -64,7 +64,7 @@ The plugin sends nothing to NitroSpark until a site administrator connects the s
 * **When you click Connect:** your browser is sent to the NitroSpark app (`app.nitrospark.ai/wordpress-connect`) with your site URL, site name, the plugin's callback URL, a one-time state token and whether article views and shop sales totals start on or off. That screen lists what NitroSpark will be able to do. After you approve it, NitroSpark sends a site-specific secret key and your choices back to your site, which the plugin stores.
 * **When you connect from the NitroSpark app instead:** NitroSpark sends that key to your site, signed in with an administrator's application password you gave it. You can revoke that password in your WordPress profile.
 * **When the NitroSpark admin page loads (once connected):** the page requests your NitroSpark account details and content library from the NitroSpark app (`app.nitrospark.ai`), authenticated with the stored key.
-* **While connected:** the NitroSpark platform calls this plugin's REST endpoints (authenticated with the stored key) to read, publish and update posts, upload media to your library, read categories and pages, and, if WooCommerce is active, read your products and product categories.
+* **While connected:** the NitroSpark platform calls this plugin's REST endpoints (authenticated with the stored key) to read, publish and update posts, upload media to your library, read categories and pages, and, if WooCommerce is active, read your products and product categories. New articles and their images get the WordPress user who connected the site as their author, or the author you choose in the NitroSpark menu.
 
 = Article views and sales totals: you approve them when you connect =
 
@@ -87,7 +87,7 @@ Deleting the plugin deletes all of this data. You are responsible for the privac
 
 = Disconnecting and policies =
 
-Deleting the plugin removes the stored key and the NitroSpark user; that user's posts are reassigned to the administrator who connected the site. You can also revoke the connection from your NitroSpark account, after which the key stops working.
+Deleting the plugin removes the stored key and the NitroSpark user; that user's posts are reassigned to the administrator who connected the site, or to another administrator if that one can no longer write posts. Articles that show another author keep it. You can also revoke the connection from your NitroSpark account, after which the key stops working.
 
 * NitroSpark AI Terms of Service: https://nitrospark.ai/terms-and-conditions/
 * NitroSpark AI Privacy Policy: https://nitrospark.ai/privacy-policy/
@@ -121,9 +121,15 @@ Yes. Published content is compatible with Elementor themes and layouts.
 
 On NitroSpark's servers, so it adds no AI processing load to your hosting.
 
+= Whose name is on the articles? =
+
+The name of the user who connected the site. To change it, open the NitroSpark menu and pick another user who can write posts, or NitroSpark, under **Author of new articles**. Articles that already exist keep their author. If that user is deleted or can no longer write posts, new articles show NitroSpark until you pick someone else.
+
+As with any article in WordPress, the author's name and author page are public, and WordPress can email the author about new comments.
+
 = Is my site safe? What can NitroSpark access? =
 
-Every request made with your site's secret NitroSpark key runs as a dedicated "NitroSpark" user, never as an administrator. Its role can create, edit and publish posts and upload media, with read-only access to WooCommerce products and categories. It cannot manage plugins, themes, users or settings, cannot post unfiltered HTML, and cannot sign in or use application passwords. The plugin never sends your WordPress username or password to NitroSpark. Only if you give the NitroSpark app an administrator's application password can it act as that administrator, until you revoke it.
+Every request made with your site's secret NitroSpark key runs as a dedicated "NitroSpark" user, never as an administrator, whoever is shown as the author. Its role can create, edit and publish posts and upload media, with read-only access to WooCommerce products and categories. It cannot manage plugins, themes, users or settings, cannot post unfiltered HTML, and cannot sign in or use application passwords. The plugin never sends your WordPress username or password to NitroSpark. Only if you give the NitroSpark app an administrator's application password can it act as that administrator, until you revoke it.
 
 = How do I turn article view counting or sales totals on or off? =
 
@@ -144,6 +150,10 @@ To build it yourself, run `npm install && npm run build`, then `composer install
 Post in the [support forum](https://wordpress.org/support/plugin/nitrospark/), contact the team at [nitrospark.ai/contact-us](https://nitrospark.ai/contact-us/) or email info@nitrospark.ai.
 
 == Changelog ==
+
+= 1.2.0 =
+* New: new articles and their images show the user who connected the site as the author, instead of NitroSpark. Choose another author, or NitroSpark, in the NitroSpark menu. Existing articles do not change.
+* NitroSpark still works through its own restricted user. Only the author shown is different.
 
 = 1.1.1 =
 * Changed: article view counting and shop sales totals are now part of what you approve when you connect a site, on unless you switch them off there. Sites that are already connected keep their current settings.
@@ -170,6 +180,9 @@ Post in the [support forum](https://wordpress.org/support/plugin/nitrospark/), c
 * Initial release.
 
 == Upgrade Notice ==
+
+= 1.2.0 =
+New articles now show the name of the user who connected the site, not NitroSpark. Existing articles do not change. Pick another author, or NitroSpark, in the NitroSpark menu.
 
 = 1.1.1 =
 Nothing changes on sites that are already connected. New connections approve article views and shop sales totals along with the rest.

@@ -7,7 +7,7 @@
 
 namespace NitroSpark\Insights;
 
-use NitroSpark\Core\ServiceUser;
+use NitroSpark\Core\Author;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
@@ -284,8 +284,7 @@ class Traffic {
 		if ( ! $post || 'publish' !== $post->post_status ) {
 			return array( 'post_id' => $post_id, 'title' => '', 'url' => '', 'path' => '', 'post_type' => '', 'is_nitrospark' => false );
 		}
-		$service_user = (int) get_option( ServiceUser::OPTION, 0 );
-		$url          = (string) get_permalink( $post );
+		$url = (string) get_permalink( $post );
 		return array(
 			'post_id'       => $post_id,
 			'title'         => html_entity_decode( get_the_title( $post ), ENT_QUOTES ),
@@ -293,7 +292,7 @@ class Traffic {
 			// Written like the paths in the page list, so the two can be matched.
 			'path'          => (string) Hit::clean_path( (string) ( wp_parse_url( $url, PHP_URL_PATH ) ?: '/' ) ),
 			'post_type'     => $post->post_type,
-			'is_nitrospark' => $service_user > 0 && (int) $post->post_author === $service_user,
+			'is_nitrospark' => Author::is_nitrospark( $post ),
 		);
 	}
 }

@@ -2,6 +2,8 @@
 
 namespace NitroSpark\Controllers\NitroSpark;
 
+use NitroSpark\Core\Author;
+
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
@@ -52,6 +54,7 @@ class Media {
 		// upload_files capability.
 		$internal->set_file_params( $request->get_file_params() );
 		$internal->set_body_params( $request->get_body_params() );
+		Author::fill_in( $internal );
 
 		return rest_do_request( $internal );
 	}

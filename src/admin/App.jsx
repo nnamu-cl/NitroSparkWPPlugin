@@ -3,6 +3,7 @@ import {Button} from '@/components/ui/button';
 import './app.css';
 import {ArrowUpRightIcon, RefreshCwIcon} from "lucide-react";
 import Logo from '@/components/Logo';
+import AuthorSetting from '@/components/AuthorSetting';
 import InsightsSettings from '@/components/InsightsSettings';
 
 export default function App() {
@@ -38,6 +39,7 @@ export default function App() {
                 </nav>
             </header>
             <main>
+                <AuthorSetting/>
                 <InsightsSettings/>
                 <Outlet/>
             </main>

@@ -101,10 +101,10 @@ def connection():
                "WHERE option_name LIKE 'nitrospark%' ORDER BY option_name\", ARRAY_A)))")
 
 
-def callback(key, **allowed):
-    """The connect flow that starts in wp-admin, with what was allowed on the approval screen."""
+def callback(key, by=1, **allowed):
+    """The connect flow that starts in wp-admin, with what was allowed on the approval screen. by: the administrator."""
     state = secrets.token_hex(16)
-    wp("eval", f"set_transient('nitrospark_connect_state_{state}', 1, 600);")
+    wp("eval", f"set_transient('nitrospark_connect_state_{state}', {by}, 600);")
     return http("POST", API + "/callback", {"auth_key": key, "state": state, **allowed})[0]
 
 
@@ -504,14 +504,20 @@ def main():
           ["Connected, but the data choices were not saved: page_views must be true or false."])
 
 
-OUT.mkdir(exist_ok=True)
-try:
-    main()
-finally:
-    compose("logs", "--no-color", "--tail=60", "wordpress") if any(not r["ok"] for r in results) else None
-    if "--keep" not in sys.argv:
-        compose("down", "-v", "--remove-orphans", capture_output=True)
-    failed = [r for r in results if not r["ok"]]
-    (OUT / "upgrade.json").write_text(json.dumps({"checks": len(results), "failed": failed, "results": results}, indent=2))
-    print(f"\n{len(results)} checks, {len(failed)} failed")
-sys.exit(1 if failed else 0)
+def run(test, name):
+    """Runs a test, removes the containers, writes out/<name>.json and exits non-zero when a check failed."""
+    OUT.mkdir(exist_ok=True)
+    try:
+        test()
+    finally:
+        compose("logs", "--no-color", "--tail=60", "wordpress") if any(not r["ok"] for r in results) else None
+        if "--keep" not in sys.argv:
+            compose("down", "-v", "--remove-orphans", capture_output=True)
+        failed = [r for r in results if not r["ok"]]
+        (OUT / f"{name}.json").write_text(json.dumps({"checks": len(results), "failed": failed, "results": results}, indent=2))
+        print(f"\n{len(results)} checks, {len(failed)} failed")
+    sys.exit(1 if failed else 0)
+
+
+if __name__ == "__main__":
+    run(main, "upgrade")
