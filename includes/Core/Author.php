@@ -122,7 +122,7 @@ class Author {
 	private static function users(): array {
 		$query = array(
 			'fields'  => array( 'ID', 'display_name', 'user_login' ),
-			'orderby' => 'display_name',
+			'orderby' => array( 'display_name' => 'ASC', 'user_login' => 'ASC' ),
 		);
 		$users = get_users( $query + array( 'capability' => 'edit_posts', 'exclude' => array( (int) get_option( ServiceUser::OPTION, 0 ) ) ) );
 
