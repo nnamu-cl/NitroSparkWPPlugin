@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""End-to-end test without WooCommerce: upgrade from the released version, every
-choice off by default, who may change the choices, counting, page cache, uninstall
+"""End-to-end test without WooCommerce: upgrade from the released version (nothing is
+turned on), the defaults of a new site and how they follow the code, who may change the choices, counting, page cache, uninstall
 and fresh install, on a throwaway WordPress in docker.
 
 Usage: NS_ZIP=/path/to/nitrospark.zip PLAYWRIGHT_DIR=/dir/with/playwright tests/e2e/upgrade.py
@@ -32,6 +32,9 @@ AT_ONCE = 12
 CHROME = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36"
 BOT = "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)"
 OFF = {"page_views": False, "sales": False, "connected": True, "version": VERSION}
+DEFAULTS = {**OFF, "page_views": True, "sales": True}
+UNCONNECTED = {**DEFAULTS, "connected": False}
+SETTINGS = "nitrospark_insights_settings"
 
 results = []
 
@@ -255,8 +258,9 @@ def connect_checks(admin, editor, url):
     check("the 512 character key works", key_works(longest))
     check("connecting from wp-admin still replaces the key", (callback(key), key_works(key), key_works(longest)), (200, True, False))
 
-    check("connecting without an answer about the choices leaves them off", choices(headers=admin), (200, OFF))
-    check("no tables, no daily job, no script", (tables(), cron_events(), visit(url)["script"]), ([], 0, 0))
+    check("a new site starts with the defaults, on", choices(headers=admin), (200, DEFAULTS))
+    check("the defaults are not stored", php(f"get_option('{SETTINGS}')"), False)
+    check("tables, daily job and script are there", (len(tables()), cron_events(), visit(url)["script"]), (3, 1, 1))
     settings = API + "/admin/insights/settings"
     http("POST", settings, {"page_views": True, "sales": True, "order_attribution": True}, admin)
     check("replacing the key keeps choices that are on", (
@@ -289,9 +293,9 @@ def approval_checks(admin, url):
     forget()
     key = new_key()
     check("never decided: article views start on, no shop so no sales", offered(), {"page_views": "1"})
-    check("opening the connect page turns nothing on", choices(headers=admin), (200, {**OFF, "connected": False}))
+    check("opening the connect page connects and stores nothing", (choices(headers=admin), php(f"get_option('{SETTINGS}')")), ((200, UNCONNECTED), False))
     status = http("POST", API + "/callback", {"auth_key": key, "state": "0" * 32, "page_views": True, "sales": True})[0]
-    check("without a valid token: refused, nothing turned on", (status, choices(headers=admin)), (401, (200, {**OFF, "connected": False})))
+    check("without a valid token: refused, not connected", (status, choices(headers=admin)), (401, (200, UNCONNECTED)))
     check("allowed: connected and on", (callback(key, page_views=True, sales=True), key_works(key), choices(headers=admin)),
           (200, True, (200, {**OFF, "page_views": True, "sales": True})))
     check("counting works at once", (visit(url)["script"], len(tables()) > 0), (1, True))
@@ -300,7 +304,45 @@ def approval_checks(admin, url):
     check("switched off while connecting: off", (callback(key, page_views=False, sales=False), choices(headers=admin)), (200, (200, OFF)))
     check("and the next connect starts from that answer", offered(), {"page_views": "0"})
     forget()
-    check("unclear answer: connected, nothing turned on", (callback(key, page_views="maybe", sales=True), choices(headers=admin)), (200, (200, OFF)))
+    check("unclear answer: connected, both off", (callback(key, page_views="maybe", sales=True), choices(headers=admin)), (200, (200, OFF)))
+    forget()
+
+
+def defaults_checks(admin, url):
+    """The defaults live in the code only. Starts and ends on an unconnected site without saved choices."""
+    print("\n== Defaults come from the code, choices from the database")
+    settings = API + "/admin/insights/settings"
+
+    def link_orders_starts(on):
+        """What a plugin update with another default would do."""
+        old, new = ("false", "true") if on else ("true", "false")
+        compose("exec", "-T", "cli", "sed", "-i", f"s/'order_attribution' => {old},/'order_attribution' => {new},/",
+                "wp-content/plugins/nitrospark/includes/Insights/Settings.php", check=True)
+        time.sleep(3)  # The image's opcache may serve the old file for 2 seconds.
+
+    def all_choices():
+        answer = http("GET", settings, headers=admin)[1]
+        return [answer[c] for c in ("page_views", "sales", "order_attribution")]
+
+    def forget():
+        for option in ("nitrospark_auth_key", SETTINGS):
+            wp("option", "delete", option, fail_ok=True)
+
+    forget()
+    key = new_key()
+    check("a no sent along with the key: connected, that one off", (connect({"auth_key": key, "page_views": False}, admin)[0], choices(headers=admin)),
+          (200, (200, {**DEFAULTS, "page_views": False})))
+    check("only that answer is stored", php(f"get_option('{SETTINGS}')"), {"page_views": False})
+    check("nothing is counted", (visit(url)["script"], stored_by(lambda: beacon(url))), (0, (0, 204)))
+    check("before: linking orders starts off", all_choices(), [False, True, False])
+    link_orders_starts(True)
+    check("a new default reaches a setting that was never chosen, the no stays", all_choices(), [False, True, True])
+    http("POST", settings, {"order_attribution": False}, admin)
+    check("a choice wins over the new default", all_choices(), [False, True, False])
+    link_orders_starts(False)
+    forget()
+    check("an unclear answer with the key: refused, not connected", (connect({"auth_key": key, "page_views": "maybe"}, admin), choices(headers=admin)),
+          ((400, "nitrospark_invalid_choice"), (200, UNCONNECTED)))
     forget()
 
 
@@ -338,9 +380,10 @@ def main():
 
     print("\n== Nothing new is switched on by the update")
     check("choices are off, still connected", choices(headers=admin), (200, OFF))
+    check("nobody chose that, so connecting again offers the default", offered(), {"page_views": "1"})
     check("no tables created", tables(), [])
     check("no CREATE TABLE ran", creates() - created, 0)
-    check("no insights options", [o for o in options() if "insights" in o or "nitrospark_ins" in o], [])
+    check("only the note that this site stays off", [o for o in options() if "insights" in o or "nitrospark_ins" in o], ["nitrospark_insights_checked", SETTINGS])
     check("no daily job", cron_events(), 0)
     url, post_id = second["link"], second["id"]
     seen = visit(url)
@@ -490,15 +533,16 @@ def main():
     print("\n== Fresh install")
     wp("plugin", "install", "/package/nitrospark.zip", "--activate")
     time.sleep(3)
-    fresh = {**OFF, "connected": False}
-    check("everything off, not connected", choices(headers=admin), (200, fresh))
-    check("no tables, no daily job", (tables(), cron_events()), ([], 0))
+    check("starts on, not connected", choices(headers=admin), (200, UNCONNECTED))
+    check("nothing is counted before the site is connected", (visit(url)["script"], beacon(url), tables(), cron_events()), (0, 204, [], 0))
     connect_checks(admin, editor, url)
     wp("option", "delete", "nitrospark_auth_key")
+    fresh = {**OFF, "connected": False}  # connect_checks switched both off
     check("without a key the site is not connected", choices(headers=admin), (200, fresh))
     check("choice can be made before connecting", choices("POST", on, admin), (200, {**fresh, "page_views": True}))
     check("but nothing is counted until connected", (visit(url)["script"], beacon(url, post_id), len(rows())), (0, 204, 0))
     approval_checks(admin, url)
+    defaults_checks(admin, url)
     # approval_checks sends one unclear answer on purpose; nothing else may be in the log.
     check("no PHP or database errors logged, only the refused answer", [line.split("[NitroSpark] ")[-1] for line in debug_log()],
           ["Connected, but the data choices were not saved: page_views must be true or false."])

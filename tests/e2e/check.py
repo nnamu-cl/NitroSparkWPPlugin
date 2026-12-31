@@ -24,6 +24,7 @@ check("script loads async", bool(tag) and " async" in tag.group(0), True)
 check("script is small (< 2 KB)", (Path(__file__).resolve().parents[2] / "assets/insights/ns-insights.js").stat().st_size < 2048, True)
 
 check("connecting a shop offers both choices, on", load("offered.json"), {"page_views": True, "sales": True})
+check("a connected shop starts with the defaults", load("defaults.json"), {"page_views": True, "sales": True, "order_attribution": False, "retention_days": 30})
 off_settings = {"ns-page-views": "false", "ns-sales": "false"}
 clicks = load("settings_1.json")
 check("settings screen: all off first, then each switch works", clicks["log"], [

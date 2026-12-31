@@ -50,8 +50,9 @@ final class NitroSpark {
 		// Guards for the restricted NitroSpark publisher account.
 		NitroSpark\Core\ServiceUser::register_hooks();
 
-		// Insights (off until an administrator turns it on): table upgrades,
+		// Insights (nothing runs until the site is connected): table upgrades,
 		// the article view counter and its daily job.
+		add_action( 'plugins_loaded', [ NitroSpark\Insights\Settings::class, 'keep_older_sites_off' ], 5 );
 		add_action( 'plugins_loaded', [ NitroSpark\Insights\Schema::class, 'maybe_upgrade' ] );
 		NitroSpark\Insights\Tracker::register_hooks();
 		NitroSpark\Insights\Traffic::register_hooks();

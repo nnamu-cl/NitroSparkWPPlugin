@@ -4,7 +4,7 @@ Tags: seo, ai, content, automation, woocommerce
 Requires at least: 6.6
 Tested up to: 7.2
 Requires PHP: 8.1
-Stable tag: 1.2.0
+Stable tag: 1.2.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -61,14 +61,14 @@ This plugin connects to the NitroSpark AI platform, a third-party service operat
 
 The plugin sends nothing to NitroSpark until a site administrator connects the site.
 
-* **When you click Connect:** your browser is sent to the NitroSpark app (`app.nitrospark.ai/wordpress-connect`) with your site URL, site name, the plugin's callback URL, a one-time state token and whether article views and shop sales totals start on or off. That screen lists what NitroSpark will be able to do. After you approve it, NitroSpark sends a site-specific secret key and your choices back to your site, which the plugin stores.
-* **When you connect from the NitroSpark app instead:** NitroSpark sends that key to your site, signed in with an administrator's application password you gave it. You can revoke that password in your WordPress profile.
+* **When you click Connect:** your browser is sent to the NitroSpark app (`app.nitrospark.ai/wordpress-connect`) with your site URL, site name, the plugin's callback URL, a one-time state token and whether article views and shop sales totals start on or off (on, unless you switched them off before). That screen lists what NitroSpark will be able to do. After you approve it, NitroSpark sends a site-specific secret key and your choices back to your site, which the plugin stores.
+* **When you connect from the NitroSpark app instead:** NitroSpark sends that key to your site, signed in with an administrator's application password you gave it, along with your choices for article views and sales totals. You can revoke that password in your WordPress profile.
 * **When the NitroSpark admin page loads (once connected):** the page requests your NitroSpark account details and content library from the NitroSpark app (`app.nitrospark.ai`), authenticated with the stored key.
 * **While connected:** the NitroSpark platform calls this plugin's REST endpoints (authenticated with the stored key) to read, publish and update posts, upload media to your library, read categories and pages, and, if WooCommerce is active, read your products and product categories. New articles and their images get the WordPress user who connected the site as their author, or the author you choose in the NitroSpark menu.
 
-= Article views and sales totals: you approve them when you connect =
+= Article views and sales totals: on when you connect, unless you switch them off =
 
-Nothing below is collected or shared until a site administrator approves it. The approval screen names article views and, if you have a shop, sales totals. Both are on there unless you switch them off. Updating the plugin never turns anything on for a site that is already connected. An administrator can change each choice at any time on the NitroSpark admin page or over the WordPress REST API. NitroSpark's own key cannot, and your site refuses to hand over data for a choice that is off.
+Nothing below is collected or shared until a site administrator connects the site. From then on, article views and, if you have a shop (also one you add later), sales totals are on unless you switch them off. The approval screen names them, with a switch for each. Sites connected before version 1.2.1 that never chose stay off after the update. An administrator can change each choice at any time on the NitroSpark admin page or over the WordPress REST API. NitroSpark's own key cannot, and your site refuses to hand over data for a choice that is off.
 
 **1. Count article views.** A small script on your public pages sends one request per page view to **your own site** (`/wp-json/nitrospark/v1/insights/hit`), not to NitroSpark or anyone else.
 
@@ -151,6 +151,10 @@ Post in the [support forum](https://wordpress.org/support/plugin/nitrospark/), c
 
 == Changelog ==
 
+= 1.2.1 =
+* Changed: article view counting and shop sales totals now start on for every newly connected site, however it is connected. Switch them off on the approval screen or in the NitroSpark menu.
+* Sites that are already connected keep their current settings. What was off stays off.
+
 = 1.2.0 =
 * New: new articles and their images show the user who connected the site as the author, instead of NitroSpark. Choose another author, or NitroSpark, in the NitroSpark menu. Existing articles do not change.
 * NitroSpark still works through its own restricted user. Only the author shown is different.
@@ -181,6 +185,9 @@ Post in the [support forum](https://wordpress.org/support/plugin/nitrospark/), c
 * Initial release.
 
 == Upgrade Notice ==
+
+= 1.2.1 =
+Nothing changes on sites that are already connected. New connections start with article views and shop sales totals on, unless you switch them off.
 
 = 1.2.0 =
 New articles now show the name of the user who connected the site, not NitroSpark. Existing articles do not change. Pick another author, or NitroSpark, in the NitroSpark menu.

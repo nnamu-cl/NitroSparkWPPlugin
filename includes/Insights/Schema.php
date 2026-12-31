@@ -13,7 +13,8 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 /**
  * Creates and upgrades the Insights tables with dbDelta. They are created when
- * an administrator turns article view counting on, not on update or activation.
+ * a site that counts article views is connected, or when an administrator turns
+ * counting on, not on update or activation.
  *
  * Tables
  *   {prefix}nitrospark_events       raw page views, kept for the retention period
@@ -44,11 +45,11 @@ class Schema {
 	/**
 	 * Brings the tables up to date on sites that count views. Runs on every
 	 * load (one cheap option read), because WordPress does not run the
-	 * activation hook when a plugin is updated in place. Sites that never
-	 * turned counting on get no tables at all.
+	 * activation hook when a plugin is updated in place. Sites that do not
+	 * count, or are not connected yet, get no tables at all.
 	 */
 	public static function maybe_upgrade(): void {
-		if ( ! Settings::get()['page_views'] || self::is_current() || get_transient( self::RETRY_TRANSIENT ) ) {
+		if ( self::is_current() || ! Settings::get()['page_views'] || ! Settings::is_connected() || get_transient( self::RETRY_TRANSIENT ) ) {
 			return;
 		}
 		if ( ! self::install() ) {
