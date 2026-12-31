@@ -12,12 +12,12 @@ export default function App() {
 
     return (
         <div className="nitrospark-app p-6 max-w-6xl mx-auto">
-            <header className="flex items-center justify-between gap-6 pb-4 mb-6 border-b">
+            <header className="flex flex-wrap items-center justify-between gap-x-6 gap-y-4 pb-4 mb-6 border-b">
                 <h1 className="m-0 p-0 leading-none">
                     <Logo className="h-9 w-auto text-primary" />
                 </h1>
                 <nav className="flex gap-2">
-                    <div className="flex items-start gap-2">
+                    <div className="flex flex-wrap items-start gap-2">
                         { connectUrl && (
                             <Button
                                 variant="outline"
@@ -32,7 +32,7 @@ export default function App() {
                         <Button className="text-sm" size="lg" onClick={ () => window.open(appUrl, '_blank') }>
                             <p className="text-2xl font-black"> Go to NitroSpark </p>
                         </Button>
-                        <Button size="icon-lg" aria-label="Open NitroSpark" onClick={ () => window.open(appUrl, '_blank') }>
+                        <Button className="max-sm:hidden" size="icon-lg" aria-label="Open NitroSpark" onClick={ () => window.open(appUrl, '_blank') }>
                             <ArrowUpRightIcon/>
                         </Button>
                     </div>

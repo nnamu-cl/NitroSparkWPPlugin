@@ -163,7 +163,7 @@ def main():
     wp("plugin", "install", "/package/nitrospark.zip", "--activate")
     time.sleep(3)
     page = browser("connect", "1-connect")
-    check("the Connect screen names the person who is about to connect", page, {"text": "New articles show Adam Admin as the author. You can change this later.", "sideways": False})
+    check("the Connect screen names the person who is about to connect", page, {"text": "New articles show Adam Admin as the author. You can change this later.", "wide": []})
     check("connected by Olivia", callback(KEY, by=users["olivia"]), 200)
     first = everything_shows("Connected in wp-admin", users["olivia"])
     check("an image with a title keeps its author", author_of(upload("titled", title="Boots").get("id", 0)), users["olivia"])
@@ -193,7 +193,7 @@ def main():
 
     print("\n== The setting in a browser")
     names = ["Adam Admin", "Carl Contributor", "Eddie Editor", "Olivia Owner", "Wendy Writer", "NitroSpark"]
-    fine = {"options": names, "note": "", "alerts": 0, "sideways": False}
+    fine = {"options": names, "note": "", "alerts": 0, "wide": []}  # wide: what runs off the phone screen
     check("starts on Olivia, lists who can write", browser("author", "2-default"), {**fine, "shown": "Olivia Owner"})
     check("Wendy picked", browser("author", "3-other-user", pick="Wendy Writer"), {**fine, "shown": "Wendy Writer"})
     everything_shows("Wendy chosen", wendy)
@@ -203,6 +203,18 @@ def main():
     check("a contributor picked", (setting(admin, users["carl"])[0], author_of(article("Carl chosen")["id"])), (200, users["carl"]))
     wp("user", "update", "wendy", "--display_name=Olivia Owner")
     check("two people with one name can be told apart", [o for o in browser("author", "5-same-name")["options"] if "Olivia" in o], ["Olivia Owner (olivia)", "Olivia Owner (wendy)"])
+    long_name = "Wilhelmina-Alexandra Featherstonehaugh-Cholmondeley van der Westhuizen"
+    wp("user", "update", "wendy", f"--display_name={long_name}")
+    setting(admin, wendy)
+    long_account = {"wpc_user_name": long_name, "wpc_user_email": "wilhelmina.alexandra.featherstonehaugh.cholmondeley@westhuizen-publishing.example",
+                    "wpc_total": 1, "wpc_content_items": [{"content_id": "1", "title": "How to choose walking boots that last for many winters", "status": "published",
+                    "description": "What to look for before you buy.", "word_count": 1500, "created_at": "2026-12-01T10:00:00Z", "updated_at": "2026-12-02T10:00:00Z"}]}
+    long_page = browser("author", "9-long-name", platform=long_account)
+    check("a long name and email fit a phone", (long_page["shown"], long_page["wide"]), (long_name, []))
+    wp("user", "set-role", "wendy", "subscriber")
+    long_page = browser("author", "10-long-name-demoted", platform=long_account)
+    check("also in the warning", (long_page["note"], long_page["wide"]), (f"{long_name} can no longer write posts. Using NitroSpark.", []))
+    wp("user", "set-role", "wendy", "author")
     wp("user", "update", "wendy", "--display_name=Wendy Writer")
 
     print("\n== The author is named in the request")
@@ -261,7 +273,7 @@ def main():
     print("\n== The author may no longer write posts, or is gone")
     wp("user", "set-role", "wendy", "subscriber")
     everything_shows("Chosen user demoted", nitrospark())
-    lost = {"shown": "Choose", "alerts": 0, "sideways": False}
+    lost = {"shown": "Choose", "alerts": 0, "wide": []}
     check("the setting says so", browser("author", "6-demoted"), {**lost, "options": ["Choose", *[n for n in names if n != "Wendy Writer"]], "note": "Wendy Writer can no longer write posts. Using NitroSpark."})
     wp("user", "set-role", "wendy", "author")
     check("may write again: her name again", (seen(admin), author_of(article("Wendy is back")["id"])), ((wendy, False, ""), wendy))

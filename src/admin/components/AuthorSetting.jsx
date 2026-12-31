@@ -39,7 +39,7 @@ export default function AuthorSetting() {
 					<label htmlFor="ns-author" className="text-sm">Author of new articles</label>
 					<select
 						id="ns-author"
-						className="text-sm"
+						className="max-w-full! text-sm"
 						value={ setting.lost ? '' : setting.author }
 						disabled={ saving }
 						onChange={ (e) => save(Number(e.target.value)) }
@@ -54,7 +54,7 @@ export default function AuthorSetting() {
 				{ setting.lost && (
 					<p className="mt-3 mb-0 flex items-start gap-2 text-sm text-amber-700" role="status">
 						<TriangleAlertIcon className="mt-0.5 size-5 shrink-0" aria-hidden="true" />
-						<span>
+						<span className="min-w-0 wrap-anywhere">
 							{ setting.lost_name ? `${setting.lost_name} can no longer write posts.` : 'The author was deleted.' }
 							{ ' ' }Using NitroSpark.
 						</span>

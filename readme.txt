@@ -154,6 +154,7 @@ Post in the [support forum](https://wordpress.org/support/plugin/nitrospark/), c
 = 1.2.0 =
 * New: new articles and their images show the user who connected the site as the author, instead of NitroSpark. Choose another author, or NitroSpark, in the NitroSpark menu. Existing articles do not change.
 * NitroSpark still works through its own restricted user. Only the author shown is different.
+* Fixed: on phones, the NitroSpark page no longer runs off the right edge of the screen.
 
 = 1.1.1 =
 * Changed: article view counting and shop sales totals are now part of what you approve when you connect a site, on unless you switch them off there. Sites that are already connected keep their current settings.
