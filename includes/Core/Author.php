@@ -57,8 +57,19 @@ class Author {
 	/**
 	 * Names the author of a new article or image, unless the request does.
 	 * Left out, WordPress uses the NitroSpark user the request runs as.
+	 *
+	 * With author_is_default the author in the request is only what our server
+	 * suggests to plugins before 1.2.0, on sites that used a password before.
+	 * Here the owner's setting decides, so it is dropped.
 	 */
 	public static function fill_in( \WP_REST_Request $request ): void {
+		if ( isset( $request['author_is_default'] ) ) {
+			if ( true === $request['author_is_default'] ) {
+				unset( $request['author'] );
+			}
+			unset( $request['author_is_default'] );
+		}
+
 		$author = self::current();
 		if ( $author && empty( $request['author'] ) && current_user_can( 'edit_others_posts' ) ) {
 			$request->set_param( 'author', $author );

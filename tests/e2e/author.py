@@ -222,6 +222,25 @@ def main():
     check("and so is its test upload", (code, body.get("code")), (400, "rest_upload_no_data"))
     check("none of them stored anything", php("(int) wp_count_posts()->publish"), before)
 
+    print("\n== The author is only suggested, as our server does for sites that used a password before")
+    suggested = {"author": 1, "author_is_default": True}
+    check("no choice: the user who connected", author_of(article("Suggested, default", **suggested)["id"]), users["olivia"])
+    unknown = article("Suggested, unknown", author=NO_SUCH_USER, author_is_default=True)
+    check("a suggestion that does not exist stops nothing", (unknown["http"], author_of(unknown.get("id", 0))), (201, users["olivia"]))
+    check("not a suggestion: the request wins", author_of(article("Not suggested", author=1, author_is_default=False)["id"]), 1)
+    setting(admin, wendy)
+    made = [article(f"Suggested, chosen, {status}", status, **suggested, **more) for status, more in
+            (("publish", {}), ("draft", {}), ("future", {"date": "2031-01-01T10:00:00"}))]
+    check("a chosen user: article, draft and scheduled article", [(m.get("status"), author_of(m["id"])) for m in made],
+          [("publish", wendy), ("draft", wendy), ("future", wendy)])
+    check("a plain author still wins over the choice", author_of(article("Plain, chosen", author=1)["id"]), 1)
+    setting(admin, 0)
+    check("NitroSpark chosen", author_of(article("Suggested, NitroSpark", **suggested)["id"]), nitrospark())
+    code, body, _ = with_key("POST", "/actions/posts", {"status": "publish", "author": NO_SUCH_USER})
+    check("our server's test request is refused as before", (code, body.get("code")), (400, "rest_invalid_author"))
+    check("the extra field is not stored", [php(f"(int) $wpdb->get_var(\"SELECT COUNT(*) FROM {where} LIKE '%author_is_default%'\")") for where in (
+        "$wpdb->posts WHERE CONCAT(post_title, post_excerpt, post_content)", "$wpdb->postmeta WHERE CONCAT(COALESCE(meta_key, ''), COALESCE(meta_value, ''))")], [0, 0])
+
     print("\n== Changing an existing article never changes its author")
     setting(admin, wendy)
     code, body, _ = with_key("POST", f"/actions/posts/{first['id']}", {"title": "New title"})
@@ -249,9 +268,11 @@ def main():
     wp("option", "delete", "nitrospark_author")
     wp("user", "set-role", "olivia", "subscriber")
     everything_shows("Connected user demoted", nitrospark())
+    check("also with a suggested author", author_of(article("Demoted, suggested", **suggested)["id"]), nitrospark())
     check("the setting names the connected user", seen(admin), (0, True, "Olivia Owner"))
     wp("user", "delete", "olivia", "--reassign=1", "--yes")
     everything_shows("Connected user deleted", nitrospark())
+    check("also with a suggested author", author_of(article("Deleted, suggested", **suggested)["id"]), nitrospark())
     check("the setting says so", browser("author", "7-deleted"), {**lost, "options": ["Choose", *[n for n in names if n != "Olivia Owner"]], "note": "The author was deleted. Using NitroSpark."})
     check("NitroSpark picked: settled", browser("author", "8-settled", pick="NitroSpark"), {**fine, "options": [n for n in names if n != "Olivia Owner"], "shown": "NitroSpark"})
     setting(admin, wendy)
