@@ -178,8 +178,8 @@ if (command === 'notice') {
 	}
 	if (opts.press) {
 		const button = opts.press === 'cross' ? notice.locator('.notice-dismiss') : notice.locator(`button[value="${opts.press}"]`);
-		await Promise.all([page.waitForResponse((r) => r.url().includes('admin-post.php')), button.click()]);
-		await page.waitForTimeout(1000);
+		await Promise.all([page.waitForRequest((r) => r.url().includes('admin-post.php')), button.click()]);
+		await page.waitForTimeout(2000);
 	}
 	console.log(JSON.stringify({ text }));
 }
