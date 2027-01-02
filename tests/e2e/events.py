@@ -113,7 +113,8 @@ def recording(admin, post):
 
     clear()
     seen = journey(post + "?utm_source=News&gclid=SECRETCLICK&email=someone@example.test")
-    check("no cookies and nothing stored in the browser", (seen["cookies"], seen["storage"]), ([], []))
+    # sbjs_ cookies are WooCommerce's own order attribution.
+    check("no cookies of ours and nothing stored in the browser", ([c for c in seen["cookies"] if not (WOO and c.startswith("sbjs_"))], seen["storage"]), ([], []))
     events = queue()
     by_type = {}
     for event in events:
@@ -355,6 +356,14 @@ def existing_sites(admin):
           (1, True, 0, 0))
     status, traffic, _ = with_key("GET", "/insights/traffic")
     check("the old endpoint answers off and says why", (status, traffic["tracking_enabled"], traffic["raw_events"]), (200, False, True))
+
+    plugin(f"delete_option('{FEATURES}'); $s = get_option(Settings::OPTION); unset($s['raw_events'], $s['order_attribution']); update_option(Settings::OPTION, $s); "
+           "Features::told(['raw_events']);")
+    platform.reset()
+    platform.changes = [{"feature": "raw_events", "on": False, "at": int(time.time()) + 5, "by": "app"}]
+    send()
+    days_pass(8)
+    check("kept off in the app while it was waiting: never starts", (settings(admin)["raw_events"], platform.requests[-1]["body"]["settings"]["raw_events"]["chosen"]), (False, False))
 
     for press, expected, again in (("off", False, False), ("seen", True, False), ("cross", True, False)):
         plugin(f"delete_option('{FEATURES}'); $s = get_option(Settings::OPTION); unset($s['raw_events'], $s['order_attribution']); update_option(Settings::OPTION, $s); "

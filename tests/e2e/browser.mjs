@@ -20,7 +20,8 @@ const context = await browser.newContext({
 	viewport: { width: 1280, height: 1000 },
 });
 // The platform is never contacted from a test.
-await context.route(/nitrospark\.ai/, (route) => route.fulfill({ status: 200, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*' }, body: JSON.stringify({ wpc_user_name: 'Test Owner', wpc_user_email: 'owner@example.test', wpc_content_items: [], wpc_total: 0, ...opts.platform }) }));
+// Not in a journey: interception makes Chromium lose the beacons of a page that is being left.
+if (command !== 'journey') await context.route(/nitrospark\.ai/, (route) => route.fulfill({ status: 200, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*' }, body: JSON.stringify({ wpc_user_name: 'Test Owner', wpc_user_email: 'owner@example.test', wpc_content_items: [], wpc_total: 0, ...opts.platform }) }));
 if (opts.navigator) {
 	await context.addInitScript((props) => {
 		for (const [k, v] of Object.entries(props)) Object.defineProperty(navigator, k, { get: () => v });
