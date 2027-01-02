@@ -13,15 +13,19 @@ const [command, url, json = '{}'] = process.argv.slice(2);
 const opts = JSON.parse(json);
 const CHROME = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36';
 
-const browser = await chromium.launch({ args: opts.automation ? [] : ['--disable-blink-features=AutomationControlled'] });
+// Set for the whole browser too: beacons of a page that is being left do not use the context's user agent,
+// and the plugin drops "HeadlessChrome" as a bot.
+const browser = await chromium.launch({ args: [
+	...(opts.automation ? [] : ['--disable-blink-features=AutomationControlled']),
+	...(opts.headlessUa ? [] : [`--user-agent=${CHROME}`]),
+] });
 const context = await browser.newContext({
 	userAgent: opts.headlessUa ? undefined : CHROME,
 	extraHTTPHeaders: opts.headers || {},
 	viewport: { width: 1280, height: 1000 },
 });
 // The platform is never contacted from a test.
-// Not in a journey: interception makes Chromium lose the beacons of a page that is being left.
-if (command !== 'journey') await context.route(/nitrospark\.ai/, (route) => route.fulfill({ status: 200, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*' }, body: JSON.stringify({ wpc_user_name: 'Test Owner', wpc_user_email: 'owner@example.test', wpc_content_items: [], wpc_total: 0, ...opts.platform }) }));
+await context.route(/nitrospark\.ai/, (route) => route.fulfill({ status: 200, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*' }, body: JSON.stringify({ wpc_user_name: 'Test Owner', wpc_user_email: 'owner@example.test', wpc_content_items: [], wpc_total: 0, ...opts.platform }) }));
 if (opts.navigator) {
 	await context.addInitScript((props) => {
 		for (const [k, v] of Object.entries(props)) Object.defineProperty(navigator, k, { get: () => v });
