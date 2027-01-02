@@ -3,7 +3,9 @@
 namespace NitroSpark\Controllers\Auth;
 
 use NitroSpark\Core\ServiceUser;
+use NitroSpark\Insights\Features;
 use NitroSpark\Insights\Schema;
+use NitroSpark\Insights\Sender;
 use NitroSpark\Insights\Settings;
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -91,9 +93,10 @@ class Actions {
 	 * Expected POST body (JSON):
 	 *   auth_key  the key NitroSpark issued for this site
 	 *   state     the token originally sent in the connect URL
-	 *   page_views, sales  optional, what the administrator allowed on the
-	 *             approval screen (true or false). Without them a new site
-	 *             starts with the defaults (see Settings).
+	 *   the switches in Settings::DEFAULTS  optional, what the
+	 *             administrator allowed on the approval screen (true or false).
+	 *             A new site starts with the defaults for the rest (see Settings),
+	 *             and waits with those the screen did not know (see Features).
 	 *
 	 * The state token has already been validated by permission().
 	 *
@@ -112,6 +115,8 @@ class Actions {
 			return $auth_key;
 		}
 
+		$is_new = ! Settings::is_connected();
+
 		// The token is used up, so if the lock takes too long, go on without it.
 		$save  = fn() => $this->save( $auth_key, $user_id );
 		$saved = $this->locked( $save ) ?? $save();
@@ -123,6 +128,9 @@ class Actions {
 		// The site is connected from here on, whatever happens to the choices.
 		// They can be changed on the NitroSpark admin page.
 		$choices = $this->choices( $request->get_json_params() ?: $request->get_body_params() );
+		if ( $is_new ) {
+			Features::site_connected( array_keys( $choices ) );
+		}
 		$applied = Settings::update( $choices );
 		if ( is_wp_error( $applied ) ) {
 			$this->log( 'Connected, but the data choices were not saved: ' . $applied->get_error_message() );
@@ -132,13 +140,14 @@ class Actions {
 			}
 			$applied = Settings::get();
 		}
-		$this->create_tables();
+		$this->start();
 
 		return new \WP_REST_Response(
 			array(
 				'success'    => true,
 				'page_views' => $applied['page_views'],
 				'sales'      => $applied['sales'],
+				'raw_events' => $applied['raw_events'],
 			),
 			200
 		);
@@ -150,8 +159,7 @@ class Actions {
 	 * Expected POST body:
 	 *   auth_key  the key NitroSpark issued for this site
 	 *   replace   optional, true to replace a different key that is stored
-	 *   page_views, sales  optional, what the administrator allowed (true or
-	 *             false). Without them a new site starts with the defaults.
+	 *   the switches in Settings::DEFAULTS  optional, as in callback()
 	 *
 	 * Neither the answer nor an error ever contains a key.
 	 *
@@ -172,7 +180,7 @@ class Actions {
 			if ( ! rest_is_boolean( $choice ) ) {
 				return new \WP_Error(
 					'nitrospark_invalid_choice',
-					__( 'page_views and sales must be true or false.', 'nitrospark' ),
+					__( 'The data choices must be true or false.', 'nitrospark' ),
 					array( 'status' => 400 )
 				);
 			}
@@ -182,7 +190,8 @@ class Actions {
 		$replace = $body['replace'] ?? false;
 		$replace = rest_is_boolean( $replace ) && rest_sanitize_boolean( $replace );
 
-		$saved = $this->locked(
+		$is_new = ! Settings::is_connected();
+		$saved  = $this->locked(
 			function () use ( $auth_key, $replace ) {
 				$stored = (string) get_option( 'nitrospark_auth_key', '' );
 				if ( '' !== $stored && hash_equals( $stored, $auth_key ) ) {
@@ -209,13 +218,16 @@ class Actions {
 		if ( is_wp_error( $saved ) ) {
 			return $saved;
 		}
+		if ( $is_new ) {
+			Features::site_connected( array_keys( $choices ) );
+		}
 
 		$applied = Settings::update( $choices );
 		if ( is_wp_error( $applied ) ) {
 			// The same request can be sent again: the key is stored by now, so only the choices are saved.
 			return $applied;
 		}
-		$this->create_tables();
+		$this->start();
 
 		return new \WP_REST_Response(
 			array(
@@ -233,11 +245,12 @@ class Actions {
 	 * @return array<string,mixed>
 	 */
 	private function choices( $body ): array {
-		return array_intersect_key( is_array( $body ) ? $body : array(), array_flip( array( 'page_views', 'sales' ) ) );
+		return array_intersect_key( is_array( $body ) ? $body : array(), array_flip( Settings::choices() ) );
 	}
 
 	/** Creates the tables of a site that starts counting. If it fails, page loads try again. */
-	private function create_tables(): void {
+	private function start(): void {
+		Sender::send_soon(); // Tells NitroSpark that the site is ready.
 		if ( Settings::get()['page_views'] && ! Schema::install() ) {
 			$this->log( 'Connected, but the tables for article views could not be created.' );
 		}

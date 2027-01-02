@@ -16,7 +16,8 @@ if ( ! defined( 'ABSPATH' ) ) {
  * Platform routes (X-NitroSpark-Key, see Auth@permission):
  *   GET insights/status    feature availability and the owner's choices
  *   GET insights/sales     WooCommerce sales aggregates, 403 until the owner allows it
- *   GET insights/traffic   article view aggregates, empty until the owner allows it
+ *   GET insights/traffic   article view aggregates, empty while counting is off and
+ *                          while visitor events replace it
  *
  * The site key alone never opens sales or traffic: both also need the site
  * administrator's choice (see Insights\Settings), checked on every request
@@ -29,7 +30,8 @@ if ( ! defined( 'ABSPATH' ) ) {
  *   page           which page of the top lists, from 1 (traffic only)
  *   refresh        1 to skip the short result cache
  *
- * Every response is aggregate data. No customer or visitor personal data.
+ * Every response is aggregate data. No customer or visitor personal data. Visitor
+ * events are sent by Insights\Sender.
  */
 class Insights {
 
@@ -48,6 +50,7 @@ class Insights {
 				'page_views'         => $settings['page_views'],
 				'sales'              => $settings['sales'],
 				'order_attribution'  => $settings['order_attribution'],
+				'raw_events'         => Settings::raw_events_active(),
 				'tracking_enabled'   => $settings['page_views'], // Same as page_views, read by the platform.
 				'retention_days'     => $settings['retention_days'],
 				'timezone'           => wp_timezone_string(),
@@ -88,9 +91,11 @@ class Insights {
 			return $params;
 		}
 		$page  = max( 1, (int) ( $request->get_param( 'page' ) ?? 1 ) );
-		$on    = Settings::page_views_active();
+		$raw   = Settings::raw_events_active();
+		$on    = Settings::page_views_active() && ! $raw;
 		$extra = array(
 			'tracking_enabled' => $on,
+			'raw_events'       => $raw,
 			'visitors_note'    => 'Visitor ids reset daily, so multi-day visitor totals are a sum of daily unique visitors.',
 		);
 		if ( ! $on ) {

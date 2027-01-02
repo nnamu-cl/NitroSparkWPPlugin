@@ -20,10 +20,12 @@ if ( ! defined( 'ABSPATH' ) ) {
  *   {prefix}nitrospark_events       raw page views, kept for the retention period
  *   {prefix}nitrospark_daily        per-day rollups by dimension, kept until uninstall
  *   {prefix}nitrospark_order_attr   landing page / referrer / UTM for each order (no PII)
+ *   {prefix}nitrospark_queue        visitor events, each deleted once NitroSpark has it
+ *   {prefix}nitrospark_visits       visits of the last 30 minutes, to recognise the next page of a visit
  */
 class Schema {
 
-	public const DB_VERSION        = '1';
+	public const DB_VERSION        = '2';
 	public const DB_VERSION_OPTION = 'nitrospark_insights_db_version';
 	private const RETRY_TRANSIENT  = 'nitrospark_ins_db_retry';
 
@@ -40,6 +42,23 @@ class Schema {
 	public static function attribution_table(): string {
 		global $wpdb;
 		return $wpdb->prefix . 'nitrospark_order_attr';
+	}
+
+	public static function queue_table(): string {
+		global $wpdb;
+		return $wpdb->prefix . 'nitrospark_queue';
+	}
+
+	public static function visits_table(): string {
+		global $wpdb;
+		return $wpdb->prefix . 'nitrospark_visits';
+	}
+
+	/** Whether this site ever linked an order to a page. */
+	public static function has_order_links(): bool {
+		global $wpdb;
+		$table = self::attribution_table();
+		return self::is_installed() && null !== $wpdb->get_var( "SELECT order_id FROM {$table} LIMIT 1" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 	}
 
 	/**
@@ -101,15 +120,15 @@ class Schema {
 	 * Runs $work while no other request on this site runs the same kind of
 	 * work, with $option read fresh from the database.
 	 *
-	 * @return mixed The result of $work, or null when another request held the lock too long.
+	 * @return mixed The result of $work, or null when another request held the lock for more than $wait seconds.
 	 */
-	public static function locked( string $prefix, string $option, callable $work ) {
+	public static function locked( string $prefix, string $option, callable $work, int $wait = 10 ) {
 		global $wpdb;
 
 		// GET_LOCK is server wide, so the name is unique to this site's tables.
 		$lock   = $prefix . md5( ( defined( 'DB_NAME' ) ? DB_NAME : '' ) . '|' . $wpdb->prefix );
 		$quiet  = $wpdb->suppress_errors( true );
-		$locked = $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, 10)', $lock ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		$locked = $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, %d)', $lock, $wait ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
 		$wpdb->suppress_errors( $quiet );
 		if ( '0' === (string) $locked ) {
 			return null;
@@ -132,7 +151,7 @@ class Schema {
 
 	private static function tables_exist(): bool {
 		global $wpdb;
-		foreach ( array( self::events_table(), self::daily_table(), self::attribution_table() ) as $table ) {
+		foreach ( array( self::events_table(), self::daily_table(), self::attribution_table(), self::queue_table(), self::visits_table() ) as $table ) {
 			$found = $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $table ) ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
 			if ( strtolower( $table ) !== strtolower( (string) $found ) ) {
 				return false;
@@ -149,6 +168,8 @@ class Schema {
 		$events  = self::events_table();
 		$daily   = self::daily_table();
 		$attr    = self::attribution_table();
+		$queue   = self::queue_table();
+		$visits  = self::visits_table();
 
 		// dbDelta is strict about formatting: two spaces after PRIMARY KEY,
 		// one field per line, KEY not INDEX.
@@ -198,6 +219,30 @@ class Schema {
   utm_campaign varchar(100) NOT NULL DEFAULT '',
   PRIMARY KEY  (order_id),
   KEY created (created)
+) {$charset};"
+		);
+
+		dbDelta(
+			"CREATE TABLE {$queue} (
+  seq bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  event_id char(16) NOT NULL,
+  body text NOT NULL,
+  PRIMARY KEY  (seq),
+  UNIQUE KEY event_id (event_id)
+) {$charset};"
+		);
+
+		// seen and minute are unix times.
+		dbDelta(
+			"CREATE TABLE {$visits} (
+  hash char(32) NOT NULL,
+  visit char(16) NOT NULL DEFAULT '',
+  seen int(10) unsigned NOT NULL,
+  minute int(10) unsigned NOT NULL,
+  hits int(10) unsigned NOT NULL DEFAULT 1,
+  objected tinyint(1) NOT NULL DEFAULT 0,
+  PRIMARY KEY  (hash),
+  KEY seen (seen)
 ) {$charset};"
 		);
 	}

@@ -81,18 +81,19 @@ class Traffic {
 	/**
 	 * Rolls up every day before today that has raw rows and no rollup yet.
 	 *
+	 * @param bool $with_today Also today, when counting has ended.
 	 * @return string[] Days rolled up.
 	 */
-	public static function rollup_finished_days(): array {
+	public static function rollup_finished_days( bool $with_today = false ): array {
 		global $wpdb;
 		$events = Schema::events_table();
 		$daily  = Schema::daily_table();
-		$today  = wp_date( 'Y-m-d' );
+		$before = wp_date( 'Y-m-d', time() + ( $with_today ? DAY_IN_SECONDS : 0 ) );
 
 		$days = $wpdb->get_col( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
 			$wpdb->prepare(
 				"SELECT DISTINCT e.day FROM {$events} e LEFT JOIN {$daily} d ON d.day = e.day AND d.dim = 'total' WHERE e.day < %s AND d.day IS NULL ORDER BY e.day", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-				$today
+				$before
 			)
 		);
 

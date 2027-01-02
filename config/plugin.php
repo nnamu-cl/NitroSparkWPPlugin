@@ -23,4 +23,16 @@ return array(
 	*/
 
 	'nitrospark_url' => 'https://app.nitrospark.ai',
+
+	/*
+	|--------------------------------------------------------------------------
+	| NitroSpark API URL
+	|--------------------------------------------------------------------------
+	|
+	| Where a connected site sends its visitor events (Insights\Sender).
+	| NITROSPARK_API_URL in wp-config.php replaces it.
+	|
+	*/
+
+	'nitrospark_api_url' => 'https://backendserver.nitrospark.ai',
 );

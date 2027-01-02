@@ -3,6 +3,8 @@
 //   node browser.mjs settings SITE JSON  click through the NitroSpark settings card
 //   node browser.mjs author SITE JSON    read the author setting, or pick a name in it
 //   node browser.mjs connect SITE JSON   read the Connect screen
+//   node browser.mjs journey URL JSON    read a page, click both of its links, read the next page, leave
+//   node browser.mjs notice SITE JSON    read the notice about new data features, and press a button in it
 import { createRequire } from 'node:module';
 import { mkdirSync } from 'node:fs';
 
@@ -48,7 +50,7 @@ if (command === 'visit') {
 	}
 	console.log(JSON.stringify({
 		beacons,
-		script: await page.locator('script[src*="ns-insights.js"]').count(),
+		script: await page.locator('script[src*="/assets/insights/"]').count(),
 		cookies: (await context.cookies()).map((c) => c.name),
 		// WordPress itself keeps one emoji setting in sessionStorage.
 		storage: await page.evaluate(() => [...Object.keys(localStorage), ...Object.keys(sessionStorage)].filter((k) => k !== 'wpEmojiSettingsSupports')),
@@ -137,5 +139,43 @@ if (command === 'connect') {
 	await page.getByRole('button', { name: 'Connect NitroSpark account' }).waitFor();
 	const text = (await page.getByTestId('new-author').innerText()).replace(/\s+/g, ' ').trim();
 	console.log(JSON.stringify({ text, wide: await pictures() }));
+}
+
+if (command === 'journey') {
+	const read = async () => {
+		await page.mouse.wheel(0, 2000);
+		await page.waitForTimeout(900);
+	};
+	await page.goto(url, { waitUntil: 'load' });
+	await read();
+	// The click is real, only the other site is not opened.
+	await page.evaluate(() => document.getElementById('out').addEventListener('click', (e) => e.preventDefault()));
+	await page.click('#out');
+	await Promise.all([page.waitForURL(/page-two/), page.click('#in')]);
+	await page.waitForLoadState('load');
+	await read();
+	const storage = await page.evaluate(() => [...Object.keys(localStorage), ...Object.keys(sessionStorage)].filter((k) => k !== 'wpEmojiSettingsSupports'));
+	await page.goto('about:blank');
+	await page.waitForTimeout(1500);
+	console.log(JSON.stringify({ storage, cookies: (await context.cookies()).map((c) => c.name) }));
+}
+
+if (command === 'notice') {
+	await login(url);
+	await page.goto(`${url}/wp-admin/index.php`);
+	const notice = page.locator('#nitrospark-features');
+	const text = await notice.count() ? (await notice.innerText()).replace(/\s+/g, ' ').trim() : '';
+	if (text && !opts.press) {
+		mkdirSync(opts.out, { recursive: true });
+		await page.screenshot({ path: `${opts.out}/notice-desktop.png` });
+		await page.setViewportSize({ width: 390, height: 1100 });
+		await page.screenshot({ path: `${opts.out}/notice-phone.png` });
+	}
+	if (opts.press) {
+		const button = opts.press === 'cross' ? notice.locator('.notice-dismiss') : notice.locator(`button[value="${opts.press}"]`);
+		await Promise.all([page.waitForResponse((r) => r.url().includes('admin-post.php')), button.click()]);
+		await page.waitForTimeout(1000);
+	}
+	console.log(JSON.stringify({ text }));
 }
 await browser.close();

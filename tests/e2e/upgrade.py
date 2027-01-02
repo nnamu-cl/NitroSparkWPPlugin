@@ -24,17 +24,21 @@ HERE = Path(__file__).resolve().parent
 OUT = HERE / "out"
 SITE = f"http://localhost:{os.environ.get('WP_PORT', '8089')}"
 API = SITE + "/wp-json/nitrospark/v1"
-RELEASED = "1.0.3"
+RELEASED = "1.2.1"
 VERSION = json.loads((HERE.parents[1] / "package.json").read_text())["version"]
 KEY = "e2e-" + secrets.token_hex(24)
 PASSWORD = secrets.token_hex(12)
 AT_ONCE = 12
 CHROME = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36"
 BOT = "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)"
-OFF = {"page_views": False, "sales": False, "connected": True, "version": VERSION}
+OFF = {"page_views": False, "raw_events": False, "future_activity": True, "sales": False, "order_attribution": False, "future_sales": True,
+       "connected": True, "version": VERSION}
+# Connected by something that does not know visitor events and order links: those wait until the owner was told (see events.py).
 DEFAULTS = {**OFF, "page_views": True, "sales": True}
-UNCONNECTED = {**DEFAULTS, "connected": False}
+UNCONNECTED = {**DEFAULTS, "raw_events": True, "order_attribution": True, "connected": False}
+TABLES = 5
 SETTINGS = "nitrospark_insights_settings"
+FEATURES = "nitrospark_data_features"
 
 results = []
 
@@ -260,7 +264,7 @@ def connect_checks(admin, editor, url):
 
     check("a new site starts with the defaults, on", choices(headers=admin), (200, DEFAULTS))
     check("the defaults are not stored", php(f"get_option('{SETTINGS}')"), False)
-    check("tables, daily job and script are there", (len(tables()), cron_events(), visit(url)["script"]), (3, 1, 1))
+    check("tables, daily job and script are there", (len(tables()), cron_events(), visit(url)["script"]), (TABLES, 1, 1))
     settings = API + "/admin/insights/settings"
     http("POST", settings, {"page_views": True, "sales": True, "order_attribution": True}, admin)
     check("replacing the key keeps choices that are on", (
@@ -287,7 +291,7 @@ def approval_checks(admin, url):
     print("\n== Approving the choices while connecting")
 
     def forget():
-        for option in ("nitrospark_auth_key", "nitrospark_insights_settings"):
+        for option in ("nitrospark_auth_key", SETTINGS, FEATURES):
             wp("option", "delete", option, fail_ok=True)
 
     forget()
@@ -313,10 +317,10 @@ def defaults_checks(admin, url):
     print("\n== Defaults come from the code, choices from the database")
     settings = API + "/admin/insights/settings"
 
-    def link_orders_starts(on):
+    def sales_start(on):
         """What a plugin update with another default would do."""
         old, new = ("false", "true") if on else ("true", "false")
-        compose("exec", "-T", "cli", "sed", "-i", f"s/'order_attribution' => {old},/'order_attribution' => {new},/",
+        compose("exec", "-T", "cli", "sed", "-i", f"s/'sales'  *=> {old},/'sales' => {new},/",
                 "wp-content/plugins/nitrospark/includes/Insights/Settings.php", check=True)
         time.sleep(3)  # The image's opcache may serve the old file for 2 seconds.
 
@@ -325,7 +329,7 @@ def defaults_checks(admin, url):
         return [answer[c] for c in ("page_views", "sales", "order_attribution")]
 
     def forget():
-        for option in ("nitrospark_auth_key", SETTINGS):
+        for option in ("nitrospark_auth_key", SETTINGS, FEATURES):
             wp("option", "delete", option, fail_ok=True)
 
     forget()
@@ -334,12 +338,12 @@ def defaults_checks(admin, url):
           (200, (200, {**DEFAULTS, "page_views": False})))
     check("only that answer is stored", php(f"get_option('{SETTINGS}')"), {"page_views": False})
     check("nothing is counted", (visit(url)["script"], stored_by(lambda: beacon(url))), (0, (0, 204)))
-    check("before: linking orders starts off", all_choices(), [False, True, False])
-    link_orders_starts(True)
-    check("a new default reaches a setting that was never chosen, the no stays", all_choices(), [False, True, True])
-    http("POST", settings, {"order_attribution": False}, admin)
+    check("before: sales start on", all_choices(), [False, True, False])
+    sales_start(False)
+    check("a new default reaches a setting that was never chosen, the no stays", all_choices(), [False, False, False])
+    http("POST", settings, {"sales": True}, admin)
     check("a choice wins over the new default", all_choices(), [False, True, False])
-    link_orders_starts(False)
+    sales_start(True)
     forget()
     check("an unclear answer with the key: refused, not connected", (connect({"auth_key": key, "page_views": "maybe"}, admin), choices(headers=admin)),
           ((400, "nitrospark_invalid_choice"), (200, UNCONNECTED)))
@@ -354,7 +358,7 @@ def main():
     print("\n== The released version, connected and publishing")
     wp("plugin", "install", "nitrospark", f"--version={RELEASED}", "--activate")
     check("released version installed from WordPress.org", wp("plugin", "get", "nitrospark", "--field=version"), RELEASED)
-    check("connected through the real callback", callback(KEY), 200)
+    check("connected through the real callback, both switched off", callback(KEY, page_views=False, sales=False), 200)
     status, first = publish("Published before the update")
     check("publishing works before the update", status in (200, 201) and first.get("id", 0) > 0)
     users_before, publisher = php("(int) count_users()['total_users']"), publishers()
@@ -380,10 +384,10 @@ def main():
 
     print("\n== Nothing new is switched on by the update")
     check("choices are off, still connected", choices(headers=admin), (200, OFF))
-    check("nobody chose that, so connecting again offers the default", offered(), {"page_views": "1"})
+    check("the owner chose that, so connecting again offers the same", offered(), {"page_views": "0"})
     check("no tables created", tables(), [])
     check("no CREATE TABLE ran", creates() - created, 0)
-    check("only the note that this site stays off", [o for o in options() if "insights" in o or "nitrospark_ins" in o], ["nitrospark_insights_checked", SETTINGS])
+    check("only the owner's choice is stored", [o for o in options() if "insights" in o or "nitrospark_ins" in o], ["nitrospark_insights_checked", SETTINGS])
     check("no daily job", cron_events(), 0)
     url, post_id = second["link"], second["id"]
     seen = visit(url)
@@ -417,7 +421,7 @@ def main():
     created = creates()
     answers = at_once(lambda: choices("POST", on, admin))
     check(f"{AT_ONCE} switch-on requests at once all work", answers, [(200, {**OFF, "page_views": True})] * AT_ONCE)
-    check("three tables", len(tables()), 3)
+    check("all tables", len(tables()), TABLES)
     with concurrent.futures.ThreadPoolExecutor(2) as pool:
         lost = 0
         for _ in range(10):  # Two different switches at the same moment, from both off.
@@ -426,13 +430,13 @@ def main():
             lost += choices(headers=admin) != (200, {**OFF, "page_views": True, "sales": True})
     check("two switches changed at once: both are kept, 10 times out of 10", lost, 0)
     choices("POST", {"sales": False}, admin)
-    check("each table was created exactly once", creates() - created, 3)
+    check("each table was created exactly once", creates() - created, TABLES)
     check("one daily job", cron_events(), 1)
     php("array_map([$wpdb, 'query'], array_map(fn($t) => \"DROP TABLE $t\", $wpdb->get_col(\"SHOW TABLES LIKE '%nitrospark%'\")))")
     php("delete_option('nitrospark_insights_db_version')")
     created = creates()
     check(f"tables missing: {AT_ONCE} page views at once all work", at_once(lambda: http("GET", url)[0]), [200] * AT_ONCE)
-    check("tables came back, each created exactly once", (len(tables()), creates() - created), (3, 3))
+    check("tables came back, each created exactly once", (len(tables()), creates() - created), (TABLES, TABLES))
 
     print("\n== What is counted, in a real browser")
     n, seen = stored_by(lambda: visit(url + "?utm_source=News&email=someone@example.test"))
@@ -516,10 +520,10 @@ def main():
     status, third = publish("Published after going back")
     check("released version works again, no reconnect needed",
           (wp("plugin", "get", "nitrospark", "--field=version"), status in (200, 201), publishers()), (RELEASED, True, publisher))
-    check("and counts nothing", (visit(third["link"])["script"], http("GET", API + "/insights/traffic", headers={"X-NitroSpark-Key": KEY})[0]), (0, 404))
+    check("and still counts", (visit(third["link"])["script"], with_key("GET", "/insights/traffic")[0]), (1, 200))
     wp("plugin", "install", "/package/nitrospark.zip", "--force")
     time.sleep(3)
-    check("forward again: connected, the owner's choices kept", choices(headers=admin), (200, {**OFF, "page_views": True, "sales": True}))
+    check("forward again: connected, the owner's choices kept", choices(headers=admin), (200, DEFAULTS))
 
     print("\n== Uninstall")
     wp("plugin", "deactivate", "nitrospark")
@@ -532,13 +536,13 @@ def main():
 
     print("\n== Update from 1.2.0, where a setting that was never chosen was off")
     for name, answer, after, starts in (
-        ("never chosen: stays off", {}, OFF, "1"),
+        ("never chosen: off until the owner was told", {}, OFF, "1"),
         ("both chosen on: stays on", {"page_views": True, "sales": True}, DEFAULTS, "1"),
         ("both chosen off: stays off", {"page_views": False, "sales": False}, OFF, "0"),
     ):
         wp("plugin", "install", "nitrospark", "--version=1.2.0", "--activate")
         time.sleep(3)
-        check(f"1.2.0 connected, {name.split(':')[0]}", (callback(KEY, **answer), choices(headers=admin)), (200, (200, {**after, "version": "1.2.0"})))
+        check(f"1.2.0 connected, {name.split(':')[0]}", (callback(KEY, **answer), choices(headers=admin)), (200, (200, {**{k: after[k] for k in ("page_views", "sales", "connected")}, "version": "1.2.0"})))
         wp("plugin", "install", "/package/nitrospark.zip", "--force")
         time.sleep(3)
         check(name, choices(headers=admin), (200, after))

@@ -71,6 +71,14 @@ class Hit {
 	}
 
 	/**
+	 * Recognises the next request of a visit, from the same inputs as visitor_id().
+	 * Kept for 30 minutes after the last request and never sent anywhere (see Recorder).
+	 */
+	public static function visit_hash( string $salt, string $ip, string $user_agent, string $host ): string {
+		return substr( hash_hmac( 'sha256', 'visit|' . self::truncate_ip( $ip ) . '|' . $user_agent . '|' . strtolower( $host ), $salt ), 0, 32 );
+	}
+
+	/**
 	 * Normalises a host for comparison: lowercase, without "www.".
 	 */
 	public static function bare_host( string $host ): string {

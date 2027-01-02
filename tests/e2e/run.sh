@@ -68,9 +68,10 @@ beacon() { # ua, json, extra curl args...
 
 api() { curl -sS -H "X-NitroSpark-Key: $KEY" "$SITE/wp-json/nitrospark/v1/insights/$1"; }
 
-# A new site starts with the defaults. The admin switches both off.
+# A new site starts with the defaults. The admin switches all of them off. Visitor events
+# stay off in this test: it covers the totals that are counted without them (see events.py).
 wp eval 'echo wp_json_encode(NitroSpark\Insights\Settings::get());' > "$OUT/defaults.json"
-wp eval 'NitroSpark\Insights\Settings::update(["page_views"=>false,"sales"=>false]);'
+wp eval 'NitroSpark\Insights\Settings::update(["page_views"=>false,"raw_events"=>false,"sales"=>false,"order_attribution"=>false]);'
 
 # 1. Everything is off: no script, hits are dropped, the site key cannot read sales.
 api "sales" > "$OUT/sales_off.json"
