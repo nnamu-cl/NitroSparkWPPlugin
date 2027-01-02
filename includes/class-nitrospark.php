@@ -41,6 +41,10 @@ final class NitroSpark {
 		if ( ! defined( 'NITROSPARK_APP_URL' ) ) {
 			define( 'NITROSPARK_APP_URL', untrailingslashit( $config['nitrospark_url'] ) );
 		}
+		// Receives visitor events (Insights\Sender).
+		if ( ! defined( 'NITROSPARK_API_URL' ) ) {
+			define( 'NITROSPARK_API_URL', untrailingslashit( $config['nitrospark_api_url'] ) );
+		}
 	}
 
 	private function register_hooks(): void {
@@ -53,9 +57,12 @@ final class NitroSpark {
 		// Insights (nothing runs until the site is connected): table upgrades,
 		// the article view counter and its daily job.
 		add_action( 'plugins_loaded', [ NitroSpark\Insights\Settings::class, 'keep_older_sites_off' ], 5 );
+		add_action( 'plugins_loaded', [ NitroSpark\Insights\Features::class, 'prepare' ], 6 );
 		add_action( 'plugins_loaded', [ NitroSpark\Insights\Schema::class, 'maybe_upgrade' ] );
 		NitroSpark\Insights\Tracker::register_hooks();
 		NitroSpark\Insights\Traffic::register_hooks();
+		NitroSpark\Insights\Sender::register_hooks();
+		NitroSpark\Insights\VisitorNotice::register_hooks();
 
 		// Order data is read with wc_get_orders() and the Analytics lookup
 		// tables, both of which work with HPOS.
@@ -71,6 +78,9 @@ final class NitroSpark {
 
 			$assets = new NitroSpark\Admin\Assets();
 			$assets->register();
+
+			$notice = new NitroSpark\Admin\FeatureNotice();
+			$notice->register();
 		}
 	}
 
@@ -80,6 +90,7 @@ final class NitroSpark {
 
 	public function deactivate(): void {
 		NitroSpark\Insights\Traffic::unschedule();
+		NitroSpark\Insights\Sender::unschedule();
 		flush_rewrite_rules();
 	}
 

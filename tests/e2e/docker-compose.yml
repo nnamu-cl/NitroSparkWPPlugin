@@ -13,6 +13,8 @@ x-wp-env: &wp-env
     define( 'WP_DEBUG_DISPLAY', false );
     define( 'WP_ENVIRONMENT_TYPE', 'local' );
     define( 'DISABLE_WP_CRON', true );
+    // tests/e2e/platform_stub.py, so no test ever sends to the real server.
+    define( 'NITROSPARK_API_URL', 'http://host.docker.internal:8099' );
     define( 'WP_MEMORY_LIMIT', '256M' );
     define( 'WP_MAX_MEMORY_LIMIT', '512M' );
 
@@ -37,6 +39,7 @@ services:
         condition: service_healthy
     ports: ["127.0.0.1:${WP_PORT:-8089}:80"]
     environment: *wp-env
+    extra_hosts: ["host.docker.internal:host-gateway"]
     volumes:
       - wp:/var/www/html
 
@@ -44,6 +47,7 @@ services:
   cli:
     image: wordpress:cli-php8.3
     user: "33:33"
+    extra_hosts: ["host.docker.internal:host-gateway"]
     depends_on: [wordpress]
     environment:
       <<: *wp-env

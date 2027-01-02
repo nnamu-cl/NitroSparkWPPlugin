@@ -29,13 +29,13 @@ jobs:
       - uses: shivammathur/setup-php@v2
         with:
           php-version: ${{ matrix.php }}
+          extensions: sodium
           coverage: none
       - name: Syntax check
         run: find . -name '*.php' -not -path './vendor/*' -not -path './node_modules/*' -print0 | xargs -0 -n1 php -l > /dev/null
       - name: Unit tests
         run: |
-          if [ -f tests/unit/HitTest.php ]; then php tests/unit/HitTest.php
-          else echo "no tests/unit/HitTest.php at this commit; syntax check only"; fi
+          for test in tests/unit/*Test.php; do php "$test" || exit 1; done
 
   build:
     name: Admin build + release package
@@ -92,6 +92,9 @@ jobs:
           - { id: woocommerce, name: "WordPress + WooCommerce in docker", run: tests/e2e/run.sh, wp: php8.3-apache }
           - { id: upgrade, name: "upgrade, newest WordPress", run: tests/e2e/upgrade.py, wp: php8.3-apache }
           - { id: upgrade-oldest, name: "upgrade, WordPress 6.6 + PHP 8.1", run: tests/e2e/upgrade.py, wp: 6.6-php8.1-apache }
+          - { id: events, name: "visitor events, newest WordPress", run: tests/e2e/events.py, wp: php8.3-apache }
+          - { id: events-woo, name: "visitor events, newest WordPress + WooCommerce", run: tests/e2e/events.py, wp: php8.3-apache, woo: latest }
+          - { id: events-oldest, name: "visitor events, WordPress 6.6 + PHP 8.1", run: tests/e2e/events.py, wp: 6.6-php8.1-apache }
           - { id: author, name: "article author, newest WordPress", run: tests/e2e/author.py, wp: php8.3-apache }
           - { id: author-woo, name: "article author, newest WordPress + WooCommerce", run: tests/e2e/author.py, wp: php8.3-apache, woo: latest }
           - { id: author-oldest, name: "article author, WordPress 6.6 + PHP 8.1", run: tests/e2e/author.py, wp: 6.6-php8.1-apache }
@@ -120,7 +123,7 @@ jobs:
         run: ${{ matrix.run }}
       - name: Summary
         if: always()
-        run: cat tests/e2e/out/summary.json tests/e2e/out/upgrade.json tests/e2e/out/author.json 2>/dev/null || true
+        run: cat tests/e2e/out/summary.json tests/e2e/out/upgrade.json tests/e2e/out/author.json tests/e2e/out/events.json tests/e2e/out/storage.json 2>/dev/null || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -130,6 +133,8 @@ jobs:
             tests/e2e/out/summary.json
             tests/e2e/out/upgrade.json
             tests/e2e/out/author.json
+            tests/e2e/out/events.json
+            tests/e2e/out/storage.json
             tests/e2e/out/traffic*.json
             tests/e2e/out/screens*/
 

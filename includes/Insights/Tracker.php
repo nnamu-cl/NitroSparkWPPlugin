@@ -1,6 +1,6 @@
 <?php
 /**
- * Opt-in, cookieless, first-party page view counter.
+ * Cookieless, first-party page view counter, and the entrance for visitor events.
  *
  * @package NitroSpark\Insights
  */
@@ -16,6 +16,9 @@ if ( ! defined( 'ABSPATH' ) ) {
  * to this site's own REST API (never to a third party). Server: validates the
  * beacon, drops bots, Do Not Track and Global Privacy Control requests, and
  * stores one row with coarse fields only.
+ *
+ * While Settings::raw_events_active(), pages get ns-events.js instead and what it
+ * sends goes to Recorder. The rest of this comment is about the counter.
  *
  * Privacy
  *   No cookies or localStorage. The visitor id is a 16-character HMAC of the
@@ -36,6 +39,9 @@ class Tracker {
 		add_action( 'wp_enqueue_scripts', array( self::class, 'enqueue' ) );
 		add_action( 'rest_api_init', array( self::class, 'register_route' ) );
 		add_action( 'woocommerce_checkout_order_processed', array( self::class, 'attribute_order_id' ), 20, 1 );
+		add_action( 'woocommerce_checkout_order_processed', array( Recorder::class, 'order_placed_id' ), 20, 1 );
+		add_action( 'woocommerce_store_api_checkout_order_processed', array( Recorder::class, 'order_placed' ), 20, 1 );
+		add_action( 'woocommerce_add_to_cart', array( Recorder::class, 'added_to_cart' ), 20, 3 );
 		add_action( 'woocommerce_store_api_checkout_order_processed', array( self::class, 'attribute_order' ), 20, 1 );
 	}
 
@@ -53,7 +59,7 @@ class Tracker {
 
 		wp_enqueue_script(
 			self::SCRIPT_HANDLE,
-			NITROSPARK_PLUGIN_URL . 'assets/insights/ns-insights.js',
+			NITROSPARK_PLUGIN_URL . ( Settings::raw_events_active() ? 'assets/insights/ns-events.js' : 'assets/insights/ns-insights.js' ),
 			array(),
 			NITROSPARK_VERSION,
 			array(
@@ -105,8 +111,15 @@ class Tracker {
 			return $done;
 		}
 
+		$payload = json_decode( $body, true );
+		if ( Settings::raw_events_active() ) {
+			Recorder::record( $payload, $ua, self::client_ip(), self::country( $request ) );
+			Sender::send_if_late();
+			return $done;
+		}
+
 		$site_host = (string) wp_parse_url( home_url(), PHP_URL_HOST );
-		$hit       = Hit::parse( json_decode( $body, true ), $site_host );
+		$hit       = Hit::parse( $payload, $site_host );
 		if ( null === $hit ) {
 			return $done;
 		}
@@ -200,12 +213,12 @@ class Tracker {
 	}
 
 	/**
-	 * The visitor's address, used only as input for the daily visitor id and
-	 * never stored. Behind a CDN or proxy the forwarded address is used, or
-	 * every visitor would look like the same one. It can be faked, which
-	 * would only change that visitor's own id.
+	 * The visitor's address, used as input for the daily visitor id and
+	 * shortened in visitor events. Never stored in full. Behind a CDN or proxy
+	 * the forwarded address is used, or every visitor would look like the same
+	 * one. It can be faked, which would only change that visitor's own id.
 	 */
-	private static function client_ip(): string {
+	public static function client_ip(): string {
 		foreach ( array( 'HTTP_CF_CONNECTING_IP', 'HTTP_X_REAL_IP', 'HTTP_X_FORWARDED_FOR', 'REMOTE_ADDR' ) as $name ) {
 			$value = isset( $_SERVER[ $name ] ) ? sanitize_text_field( wp_unslash( $_SERVER[ $name ] ) ) : '';
 			$ip    = trim( explode( ',', $value )[0] );
@@ -256,7 +269,7 @@ class Tracker {
 	 * Only coarse page data is stored: no customer details.
 	 */
 	private static function attribute( int $order_id ): void {
-		if ( $order_id <= 0 || ! Settings::order_attribution_active() || self::visitor_opted_out() ) {
+		if ( $order_id <= 0 || Settings::raw_events_active() || ! Settings::order_attribution_active() || self::visitor_opted_out() ) {
 			return;
 		}
 

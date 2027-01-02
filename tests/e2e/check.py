@@ -6,6 +6,7 @@ from pathlib import Path
 out, checkout_order, post_id = Path(sys.argv[1]), int(sys.argv[2]), int(sys.argv[3])
 load = lambda n: json.loads((out / n).read_text())
 failures, checks = [], 0
+SWITCHES = ("page_views", "raw_events", "future_activity", "sales", "order_attribution", "future_sales")
 
 
 def check(name, actual, expected):
@@ -23,14 +24,16 @@ tag = re.search(r'<script[^>]*ns-insights\.js[^>]*>', on)
 check("script loads async", bool(tag) and " async" in tag.group(0), True)
 check("script is small (< 2 KB)", (Path(__file__).resolve().parents[2] / "assets/insights/ns-insights.js").stat().st_size < 2048, True)
 
-check("connecting a shop offers both choices, on", load("offered.json"), {"page_views": True, "sales": True})
-check("a connected shop starts with the defaults", load("defaults.json"), {"page_views": True, "sales": True, "order_attribution": False, "retention_days": 30})
-off_settings = {"ns-page-views": "false", "ns-sales": "false"}
+check("connecting a shop offers every choice, on", load("offered.json"), dict.fromkeys(SWITCHES, True))
+check("a connected shop starts with the defaults", load("defaults.json"), {**dict.fromkeys(SWITCHES, True), "retention_days": 30})
+off_settings = {"ns-group-activity": "false", "ns-page-views": "false", "ns-future-activity": "true",
+                "ns-group-sales": "false", "ns-sales": "false", "ns-future-sales": "true"}
+counting = {**off_settings, "ns-group-activity": "true", "ns-page-views": "true", "ns-raw-events": "false"}
 clicks = load("settings_1.json")
 check("settings screen: all off first, then each switch works", clicks["log"], [
     off_settings,
-    {**off_settings, "ns-page-views": "true"},
-    {"ns-page-views": "true", "ns-sales": "true", "ns-order-attribution": "false"},
+    counting,
+    {**counting, "ns-group-sales": "true", "ns-sales": "true", "ns-order-attribution": "false"},
 ])
 check("settings screen fits a phone", clicks["sideways"], False)
 check("settings screen: order linking switched on", load("settings_2.json")["log"][-1]["ns-order-attribution"], "true")

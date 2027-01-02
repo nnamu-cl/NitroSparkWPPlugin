@@ -2,6 +2,7 @@
 
 namespace NitroSpark\Controllers\NitroSpark;
 
+use NitroSpark\Insights\Features;
 use NitroSpark\Insights\Sales;
 use NitroSpark\Insights\Settings;
 
@@ -15,7 +16,8 @@ if ( ! defined( 'ABSPATH' ) ) {
  * The NitroSpark site key is not accepted here, so NitroSpark can never turn
  * a choice on by itself.
  *
- *   GET|POST admin/insights           fixed contract: page_views, sales, connected, version
+ *   GET|POST admin/insights           fixed contract: every switch of Settings::DEFAULTS,
+ *                                     connected, version
  *   GET|POST admin/insights/settings  the same stored settings plus the extras
  *                                     shown on the NitroSpark admin page
  */
@@ -34,7 +36,7 @@ class InsightsSettings {
 	}
 
 	public function update( \WP_REST_Request $request ) {
-		$saved = $this->save( $request, array( 'page_views', 'sales' ) );
+		$saved = $this->save( $request, Settings::choices() );
 		return is_wp_error( $saved ) ? $saved : new \WP_REST_Response( $this->contract(), 200 );
 	}
 
@@ -43,7 +45,7 @@ class InsightsSettings {
 	}
 
 	public function update_all( \WP_REST_Request $request ) {
-		$saved = $this->save( $request, array( 'page_views', 'sales', 'order_attribution', 'retention_days' ) );
+		$saved = $this->save( $request, array_merge( Settings::choices(), array( 'retention_days' ) ) );
 		return is_wp_error( $saved ) ? $saved : new \WP_REST_Response( $this->all(), 200 );
 	}
 
@@ -54,16 +56,26 @@ class InsightsSettings {
 	}
 
 	private function contract(): array {
-		$settings = Settings::get();
-		return array(
-			'page_views' => $settings['page_views'],
-			'sales'      => $settings['sales'],
-			'connected'  => Settings::is_connected(),
-			'version'    => NITROSPARK_VERSION,
+		return array_intersect_key( Settings::get(), array_flip( Settings::choices() ) ) + array(
+			'connected' => Settings::is_connected(),
+			'version'   => NITROSPARK_VERSION,
 		);
 	}
 
+	private function on_from_app( string $key ): string {
+		$answer = Features::last_answer( $key );
+		return 'app' === $answer['by'] && Settings::get()[ $key ] ? (string) wp_date( get_option( 'date_format' ), $answer['at'] ) : '';
+	}
+
 	private function all(): array {
-		return $this->contract() + Settings::get() + array( 'woocommerce_active' => Sales::woocommerce_active() );
+		return $this->contract() + Settings::get() + array(
+			'woocommerce_active' => Sales::woocommerce_active(),
+			'features'           => Features::all(),
+			'groups'             => Features::groups(),
+			// Feature => the day it starts by itself, empty when the owner was not told yet.
+			'starting'           => (object) array_map( static fn( int $time ): string => $time ? wp_date( get_option( 'date_format' ), $time ) : '', Features::announced() ),
+			// Feature => the day it was switched on in the NitroSpark app.
+			'on_from_app'        => (object) array_filter( array_map( array( $this, 'on_from_app' ), array_combine( Settings::choices(), Settings::choices() ) ) ),
+		);
 	}
 }

@@ -45,6 +45,8 @@ delete_option( 'nitrospark_debug_log' );
 
 // The author choice and the mark on NitroSpark's articles, then
 // NitroSpark Insights: choices, daily salt, tables, short-lived cached values and the daily job.
+delete_metadata( 'user', 0, 'nitrospark_notice_seen', '', true );
+
 $nitrospark_remove_site_data = static function (): void {
 	global $wpdb;
 	delete_option( 'nitrospark_author' );
@@ -52,9 +54,14 @@ $nitrospark_remove_site_data = static function (): void {
 	delete_option( 'nitrospark_insights_settings' );
 	delete_option( 'nitrospark_insights_checked' );
 	delete_option( 'nitrospark_insights_salt' );
+	delete_option( 'nitrospark_data_features' );
+	delete_option( 'nitrospark_events_dropped' );
+	delete_option( 'nitrospark_sending' );
 	delete_option( 'nitrospark_insights_db_version' );
 	wp_clear_scheduled_hook( 'nitrospark_insights_daily' );
-	foreach ( array( 'nitrospark_events', 'nitrospark_daily', 'nitrospark_order_attr' ) as $table ) {
+	wp_clear_scheduled_hook( 'nitrospark_send_events' );
+	wp_clear_scheduled_hook( 'nitrospark_send_again' );
+	foreach ( array( 'nitrospark_events', 'nitrospark_daily', 'nitrospark_order_attr', 'nitrospark_queue', 'nitrospark_visits' ) as $table ) {
 		$wpdb->query( "DROP TABLE IF EXISTS {$wpdb->prefix}{$table}" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 	}
 	foreach ( array( '_transient_', '_transient_timeout_' ) as $kind ) {
